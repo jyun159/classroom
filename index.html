@@ -1,0 +1,2370 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智慧課堂加分系統 (Classroom Point System)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet"
+          onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css'">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <!-- 外部程式庫載入器：依序嘗試多個 CDN，任一成功即可（避免單一網域被封鎖） -->
+    <script>
+        function loadScriptChain(urls) {
+            return new Promise((resolve, reject) => {
+                let i = 0;
+                (function next() {
+                    if (i >= urls.length) return reject(new Error('all sources failed'));
+                    const s = document.createElement('script');
+                    s.src = urls[i++];
+                    s.onload = () => resolve(s.src);
+                    s.onerror = () => { s.remove(); next(); };
+                    document.head.appendChild(s);
+                })();
+            });
+        }
+        window.libStatus = { firebase: false, xlsx: false, firebaseSource: '', errors: [] };
+        window.libsReady = (async () => {
+            const v = '10.12.2';
+            try {
+                await loadScriptChain([
+                    `https://www.gstatic.com/firebasejs/${v}/firebase-app-compat.js`,
+                    `https://cdn.jsdelivr.net/npm/firebase@${v}/firebase-app-compat.js`,
+                    `https://unpkg.com/firebase@${v}/firebase-app-compat.js`
+                ]);
+                const src = await loadScriptChain([
+                    `https://www.gstatic.com/firebasejs/${v}/firebase-firestore-compat.js`,
+                    `https://cdn.jsdelivr.net/npm/firebase@${v}/firebase-firestore-compat.js`,
+                    `https://unpkg.com/firebase@${v}/firebase-firestore-compat.js`
+                ]);
+                window.libStatus.firebase = (typeof firebase !== 'undefined');
+                window.libStatus.firebaseSource = src;
+            } catch (e) { window.libStatus.errors.push('Firebase SDK：gstatic / jsdelivr / unpkg 全部無法連線'); }
+        })();
+    </script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'Noto Sans TC', 'sans-serif'] },
+                    colors: {
+                        primary: '#4f46e5',
+                        secondary: '#10b981',
+                        danger: '#ef4444',
+                        warn: '#f59e0b',
+                        dark: '#1e293b',
+                        light: '#f8fafc',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -1px rgba(0,0,0,0.06);
+        }
+        .student-card { transition: all 0.2s ease-in-out; }
+        .student-card:hover { transform: translateY(-2px); box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1), 0 4px 6px -2px rgba(0,0,0,0.05); }
+        .point-animation { animation: pop 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; }
+        @keyframes pop { 0% { transform: scale(1); } 50% { transform: scale(1.2); } 100% { transform: scale(1); } }
+        .floating-point { position: absolute; font-weight: bold; font-size: 1.5rem; pointer-events: none; animation: floatUp 1s ease-out forwards; z-index: 50; }
+        @keyframes floatUp { 0% { opacity: 1; transform: translateY(0); } 100% { opacity: 0; transform: translateY(-50px); } }
+
+        #toast-container { position: fixed; bottom: 20px; right: 20px; z-index: 9999; display: flex; flex-direction: column; gap: 10px; max-width: 90vw; }
+        .toast { min-width: 250px; background: white; padding: 12px 20px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.15); transform: translateX(120%); transition: transform 0.3s ease-in-out; display: flex; align-items: center; gap: 10px; border-left: 4px solid #4f46e5; }
+        .toast.show { transform: translateX(0); }
+        .toast.success { border-left-color: #10b981; }
+        .toast.error { border-left-color: #ef4444; }
+
+        #studentLoginOverlay { position: fixed; inset: 0; background: rgba(241,245,249,0.97); backdrop-filter: blur(8px); z-index: 1000; display: flex; justify-content: center; align-items: center; overflow-y: auto; padding: 24px 12px; }
+
+        .rank-badge { position: absolute; top: -8px; left: -8px; width: 28px; height: 28px; border-radius: 9999px; display:flex; align-items:center; justify-content:center; font-weight:900; font-size:13px; box-shadow: 0 2px 6px rgba(0,0,0,0.25); }
+        .stat-card { background: linear-gradient(135deg, #ffffff, #f8fafc); }
+
+        .battle-float { position:absolute; left:50%; top:30%; white-space:nowrap; font-weight:900; font-size:1.25rem; text-shadow:0 0 4px #fff,0 0 4px #fff; animation: floatDmg .9s ease-out forwards; pointer-events:none; }
+        @keyframes floatDmg { 0% { opacity:0; transform:translate(-50%,10px) scale(.6); } 25% { opacity:1; transform:translate(-50%,-8px) scale(1.3); } 100% { opacity:0; transform:translate(-50%,-40px) scale(1); } }
+        .lunge-me { animation: lungeMe .45s ease-in-out; }
+        .lunge-foe { animation: lungeFoe .45s ease-in-out; }
+        @keyframes lungeMe { 50% { transform: translateX(45px) scale(1.08); } }
+        @keyframes lungeFoe { 50% { transform: translateX(-45px) scale(1.08); } }
+        .shake > svg { animation: shakeHit .4s .2s; }
+        @keyframes shakeHit { 25% { transform: translateX(-7px); filter: brightness(1.8); } 75% { transform: translateX(7px); } }
+        #toast-container { pointer-events: none; }
+        @media (max-width: 640px) { #toast-container { top: 8px; bottom: auto; } }
+        #syncBanner { display:none; }
+        #syncBanner.show { display:flex; }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-slate-100 to-slate-200 text-slate-800 min-h-screen flex flex-col relative">
+
+    <!-- 同步問題橫幅：有錯誤時常駐顯示，不會自動消失 -->
+    <div id="syncBanner" class="relative w-full z-[1100] bg-red-600 text-white text-sm px-4 py-2 items-center justify-between gap-3 flex-wrap">
+        <span id="syncBannerText" class="flex items-center gap-2"><i class="fa-solid fa-triangle-exclamation"></i> 同步發生問題</span>
+        <div class="flex items-center gap-2">
+            <button id="syncRetryBtn" class="bg-white/20 hover:bg-white/30 px-3 py-1 rounded text-xs font-semibold">重試連線</button>
+            <button id="syncBannerClose" class="text-white/80 hover:text-white px-2"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+    </div>
+
+    <!-- 同步狀態小標籤 -->
+    <div id="syncIndicator" class="fixed bottom-3 left-3 z-[999] text-[11px] px-2 py-1 rounded-full flex items-center gap-1 bg-slate-100 text-slate-500 shadow-sm">
+        <i class="fa-solid fa-cloud text-xs"></i> <span id="syncText">連線中...</span>
+    </div>
+
+    <!-- Student Login Overlay -->
+    <div id="studentLoginOverlay" class="transition-opacity duration-500">
+        <div class="bg-white p-8 rounded-2xl shadow-xl w-full max-w-md transform transition-all">
+            <div class="text-center mb-6">
+                <div class="w-16 h-16 bg-primary text-white rounded-full flex items-center justify-center text-3xl mx-auto mb-4 shadow-lg">
+                    <i class="fa-solid fa-graduation-cap"></i>
+                </div>
+                <h2 class="text-2xl font-bold text-slate-800">歡迎回到課堂</h2>
+                <p class="text-slate-500 mt-2">請選擇班級並輸入姓名以查看分數</p>
+            </div>
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-sm font-medium text-slate-700 mb-1">選擇班級</label>
+                    <select id="loginClassSelect" class="w-full px-4 py-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary outline-none bg-slate-50 cursor-pointer">
+                        <option value="" disabled selected>請選擇您的班級...</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-slate-700 mb-1">學生姓名</label>
+                    <input type="text" id="loginStudentName" class="w-full px-4 py-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary outline-none" placeholder="請輸入全名">
+                </div>
+                <div id="studentLoginError" class="text-danger text-sm hidden text-center bg-red-50 p-2 rounded"><i class="fa-solid fa-circle-exclamation"></i> 找不到該學生或班級錯誤</div>
+                <button id="studentLoginBtn" class="w-full py-3 px-4 bg-primary text-white rounded-lg hover:bg-indigo-700 transition-colors font-bold text-lg shadow-md mt-2">進入教室</button>
+            </div>
+            <div class="mt-6 pt-6 border-t border-slate-100 text-center">
+                <button id="openTeacherLoginFromOverlay" class="text-sm text-slate-500 hover:text-primary transition-colors flex items-center justify-center gap-1 mx-auto">
+                    <i class="fa-solid fa-shield-halved"></i> 老師請點此登入
+                </button>
+            </div>
+            <div id="overlaySyncHint" class="hidden mt-4 text-xs text-center text-amber-600 bg-amber-50 border border-amber-200 rounded p-2">
+                <i class="fa-solid fa-spinner fa-spin"></i> 正在連接雲端資料...
+            </div>
+        </div>
+    </div>
+
+    <!-- Navigation Bar -->
+    <nav class="bg-gradient-to-r from-primary to-indigo-700 text-white shadow-md z-40 sticky top-0">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between h-16 items-center">
+                <div class="flex items-center gap-3">
+                    <i class="fa-solid fa-graduation-cap text-2xl"></i>
+                    <span class="font-bold text-xl tracking-tight hidden sm:block">智慧課堂加分系統</span>
+                    <span class="font-bold text-xl tracking-tight sm:hidden">加分系統</span>
+                </div>
+                <div class="flex items-center gap-3">
+                    <button id="settingsBtn" class="teacher-only hidden text-white hover:text-indigo-200 transition-colors" title="系統設定"><i class="fa-solid fa-gear text-xl"></i></button>
+                    <div id="roleIndicator" class="bg-white/20 px-3 py-1 rounded-full text-sm font-medium flex items-center gap-2"><i class="fa-solid fa-user-graduate"></i> 學生視角</div>
+                    <button id="authToggleBtn" class="bg-white text-primary hover:bg-slate-100 px-4 py-2 rounded-lg font-semibold transition-colors flex items-center gap-2 text-sm hidden"><i class="fa-solid fa-lock"></i> <span>教師登入</span></button>
+                    <button id="logoutBtn" class="bg-white/20 text-white hover:bg-white/30 px-4 py-2 rounded-lg font-semibold transition-colors flex items-center gap-2 text-sm hidden"><i class="fa-solid fa-arrow-right-from-bracket"></i> <span>登出</span></button>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Main Content Area -->
+    <main class="flex-grow max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full flex flex-col gap-6" id="mainContent" style="display: none;">
+
+        <div class="glass-panel rounded-2xl p-4 flex flex-col sm:flex-row justify-between items-center gap-4">
+            <div class="flex items-center gap-2 w-full sm:w-auto flex-wrap">
+                <label class="font-semibold text-slate-700 whitespace-nowrap"><i class="fa-solid fa-chalkboard-user mr-1"></i> 目前班級:</label>
+                <select id="classSelect" class="teacher-only hidden bg-slate-50 border border-slate-300 text-slate-900 text-sm rounded-lg focus:ring-primary focus:border-primary block w-40 p-2.5 outline-none font-medium transition-colors cursor-pointer"></select>
+                <button id="editClassBtn" class="teacher-only hidden bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg w-10 h-10 flex items-center justify-center transition-colors" title="編輯班級名稱"><i class="fa-solid fa-pen"></i></button>
+                <button id="deleteClassBtn" class="teacher-only hidden bg-slate-200 hover:bg-red-200 text-slate-700 hover:text-danger rounded-lg w-10 h-10 flex items-center justify-center transition-colors" title="刪除班級"><i class="fa-solid fa-trash"></i></button>
+                <button id="addClassBtn" class="teacher-only hidden bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg w-10 h-10 flex items-center justify-center transition-colors" title="新增班級"><i class="fa-solid fa-plus"></i></button>
+                <span id="studentClassDisplay" class="student-only font-bold text-lg text-primary px-2">載入中...</span>
+                <button id="myPetBtn" class="student-only hidden bg-amber-500 hover:bg-amber-600 text-white px-4 py-2 rounded-lg font-bold text-sm">🐣 我的寵物</button>
+            </div>
+            <div class="teacher-only hidden flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
+                <button id="addStudentBtn" class="bg-primary hover:bg-indigo-700 text-white px-4 py-2 rounded-lg font-medium transition-colors text-sm flex items-center gap-2 shadow-sm"><i class="fa-solid fa-user-plus"></i> <span class="hidden sm:inline">新增學生</span></button>
+                <div class="h-6 w-px bg-slate-300 hidden sm:block mx-1"></div>
+                <button id="exportDataBtn" class="bg-secondary hover:bg-emerald-600 text-white px-4 py-2 rounded-lg font-medium transition-colors text-sm flex items-center gap-2 shadow-sm"><i class="fa-solid fa-file-csv"></i> <span class="hidden md:inline">匯出 CSV</span></button>
+            </div>
+        </div>
+
+        <!-- 統計卡片（教師視角） -->
+        <div class="teacher-only hidden grid grid-cols-2 md:grid-cols-4 gap-4" id="statsRow">
+            <div class="stat-card rounded-xl p-4 border border-slate-200 shadow-sm flex items-center gap-3">
+                <div class="w-10 h-10 rounded-full bg-indigo-100 text-primary flex items-center justify-center"><i class="fa-solid fa-users"></i></div>
+                <div><p class="text-xs text-slate-500">學生人數</p><p id="statCount" class="text-xl font-bold text-slate-800">0</p></div>
+            </div>
+            <div class="stat-card rounded-xl p-4 border border-slate-200 shadow-sm flex items-center gap-3">
+                <div class="w-10 h-10 rounded-full bg-emerald-100 text-secondary flex items-center justify-center"><i class="fa-solid fa-chart-line"></i></div>
+                <div><p class="text-xs text-slate-500">平均分數</p><p id="statAvg" class="text-xl font-bold text-slate-800">0</p></div>
+            </div>
+            <div class="stat-card rounded-xl p-4 border border-slate-200 shadow-sm flex items-center gap-3">
+                <div class="w-10 h-10 rounded-full bg-amber-100 text-warn flex items-center justify-center"><i class="fa-solid fa-trophy"></i></div>
+                <div><p class="text-xs text-slate-500">最高分</p><p id="statMax" class="text-xl font-bold text-slate-800">0</p></div>
+            </div>
+            <div class="stat-card rounded-xl p-4 border border-slate-200 shadow-sm flex items-center gap-3">
+                <div class="w-10 h-10 rounded-full bg-red-100 text-danger flex items-center justify-center"><i class="fa-solid fa-chart-column"></i></div>
+                <div><p class="text-xs text-slate-500">最低分</p><p id="statMin" class="text-xl font-bold text-slate-800">0</p></div>
+            </div>
+        </div>
+
+        <div class="glass-panel rounded-2xl p-6 flex-grow min-h-[500px]">
+            <div class="flex justify-between items-end mb-6 flex-wrap gap-3">
+                <div>
+                    <h2 id="currentClassNameDisplay" class="text-2xl font-bold text-slate-800">載入中...</h2>
+                    <p class="text-slate-500 text-sm mt-1">
+                        <span id="studentCountDisplay">0</span> 位學生
+                        <span class="teacher-only hidden ml-2 text-primary font-medium cursor-pointer hover:underline" id="resetPointsBtn"><i class="fa-solid fa-rotate-left"></i> 重置全班分數</span>
+                    </p>
+                </div>
+                <div class="flex items-center gap-2 text-sm">
+                    <span class="text-slate-500"><i class="fa-solid fa-arrow-down-a-z"></i> 排序:</span>
+                    <select id="sortSelect" class="bg-transparent border-b border-slate-300 text-slate-700 focus:outline-none focus:border-primary pb-1 cursor-pointer">
+                        <option value="id">預設 (加入順序)</option>
+                        <option value="score_desc">分數最高</option>
+                        <option value="score_asc">分數最低</option>
+                        <option value="name">姓名筆畫</option>
+                    </select>
+                </div>
+            </div>
+
+            <div id="emptyState" class="hidden flex-col items-center justify-center py-20 text-slate-400">
+                <i class="fa-solid fa-users-slash text-6xl mb-4 text-slate-300"></i>
+                <h3 class="text-xl font-medium text-slate-600 mb-2">此班級尚無學生</h3>
+                <p class="teacher-only hidden">點擊上方「新增學生」按鈕開始建立名單</p>
+                <p class="student-only">請等待老師加入學生名單</p>
+            </div>
+
+            <div id="studentsGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4"></div>
+        </div>
+    </main>
+
+    <!-- Modals Overlay -->
+    <div id="modalOverlay" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[1050] hidden opacity-0 transition-opacity duration-300 flex justify-center items-center p-4">
+
+        <!-- Teacher Login Modal -->
+        <div id="loginModal" class="modal-content hidden bg-white rounded-2xl shadow-xl w-full max-w-sm transform scale-95 transition-transform duration-300 overflow-hidden">
+            <div class="bg-primary p-4 text-center">
+                <i class="fa-solid fa-shield-halved text-white text-3xl mb-2"></i>
+                <h3 class="text-xl font-bold text-white">教師後台登入</h3>
+            </div>
+            <div class="p-6">
+                <p class="text-slate-600 text-sm mb-4 text-center">請輸入管理員密碼以解鎖加分與管理功能。</p>
+                <div class="mb-4">
+                    <label class="block text-sm font-medium text-slate-700 mb-1">存取密碼</label>
+                    <input type="password" id="pinInput" class="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary outline-none text-center text-xl tracking-widest" placeholder="••••" autocomplete="off">
+                </div>
+                <div id="loginError" class="text-danger text-sm mb-4 hidden text-center"><i class="fa-solid fa-circle-exclamation"></i> 密碼錯誤，請重試</div>
+                <div class="flex gap-3">
+                    <button class="close-modal w-full py-2 px-4 border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 transition-colors">取消</button>
+                    <button id="loginSubmitBtn" class="w-full py-2 px-4 bg-primary text-white rounded-lg hover:bg-indigo-700 transition-colors font-medium">登入</button>
+                </div>
+                <p class="text-xs text-slate-400 text-center mt-3">預設密碼：1234（登入後請至設定變更）</p>
+            </div>
+        </div>
+
+        <!-- Settings Modal -->
+        <div id="settingsModal" class="modal-content hidden bg-white rounded-2xl shadow-xl w-full max-w-2xl transform scale-95 transition-transform duration-300 overflow-hidden max-h-[90vh] flex flex-col">
+            <div class="flex justify-between items-center p-5 border-b border-slate-100 bg-slate-50">
+                <h3 class="text-lg font-bold text-slate-800"><i class="fa-solid fa-gear"></i> 系統設定</h3>
+                <button class="close-modal text-slate-400 hover:text-slate-600 transition-colors"><i class="fa-solid fa-xmark text-xl"></i></button>
+            </div>
+            <div class="p-5 overflow-y-auto flex-grow text-left">
+                <div class="mb-8">
+                    <h4 class="font-bold text-slate-700 mb-3 border-b pb-2">管理員密碼設定</h4>
+                    <div class="flex gap-2 items-center">
+                        <input type="password" id="newPinInput" class="px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary outline-none flex-grow max-w-xs" placeholder="輸入新密碼">
+                        <button id="savePinBtn" class="bg-primary text-white px-4 py-2 rounded-lg font-medium hover:bg-indigo-700 transition-colors">更新密碼</button>
+                    </div>
+                </div>
+                <div class="mb-8">
+                    <h4 class="font-bold text-slate-700 mb-3 border-b pb-2">自訂快捷鍵 (加減分)</h4>
+                    <div class="mb-6">
+                        <h5 class="font-semibold text-secondary mb-2"><i class="fa-solid fa-circle-plus"></i> 加分項目</h5>
+                        <div id="settingsPosList" class="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3"></div>
+                        <button class="text-sm text-secondary hover:bg-emerald-50 px-3 py-1 rounded border border-emerald-200 transition-colors" onclick="addShortcutRow('positive')"><i class="fa-solid fa-plus"></i> 新增加分項</button>
+                    </div>
+                    <div>
+                        <h5 class="font-semibold text-danger mb-2"><i class="fa-solid fa-circle-minus"></i> 扣分項目</h5>
+                        <div id="settingsNegList" class="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3"></div>
+                        <button class="text-sm text-danger hover:bg-red-50 px-3 py-1 rounded border border-red-200 transition-colors" onclick="addShortcutRow('negative')"><i class="fa-solid fa-plus"></i> 新增扣分項</button>
+                    </div>
+                </div>
+                <div class="mb-8">
+                    <h4 class="font-bold text-slate-700 mb-3 border-b pb-2">資料備份與還原</h4>
+                    <div class="flex flex-wrap gap-2 mb-3">
+                        <button id="backupBtn" class="bg-secondary text-white px-4 py-2 rounded-lg text-sm font-medium"><i class="fa-solid fa-download"></i> 下載備份檔</button>
+                        <label class="border border-slate-300 px-4 py-2 rounded-lg text-sm font-medium cursor-pointer hover:bg-slate-50"><i class="fa-solid fa-upload"></i> 從備份檔還原<input id="restoreFile" type="file" accept=".json" class="hidden"></label>
+                    </div>
+                    <div class="flex flex-wrap gap-2 items-center text-sm">
+                        <span class="text-slate-500">本機自動備份：</span>
+                        <select id="autoBackupSelect" class="border border-slate-300 rounded px-2 py-1"></select>
+                        <button id="restoreAutoBtn" class="text-primary hover:underline">還原這份</button>
+                    </div>
+                </div>
+                <div class="mb-8 border border-red-200 bg-red-50 rounded-xl p-3">
+                    <h4 class="font-bold text-danger mb-2">清空分數紀錄（測試用）</h4>
+                    <p class="text-sm text-slate-600 mb-2">將所有班級的分數、加扣分紀錄、兌換與比賽次數歸零。班級與學生名單保留。清空前會自動下載備份檔。</p>
+                    <label class="flex items-center gap-2 text-sm mb-2"><input type="checkbox" id="clearPetsToo"> 同時清除所有寵物與食物</label>
+                    <button id="clearRecordsBtn" class="bg-danger text-white px-4 py-2 rounded-lg text-sm font-bold">清空分數紀錄</button>
+                </div>
+                <div>
+                    <h4 class="font-bold text-slate-700 mb-3 border-b pb-2">雲端連線診斷</h4>
+                    <div id="diagnosticsBox" class="text-xs font-mono bg-slate-900 text-emerald-300 p-3 rounded-lg max-h-40 overflow-y-auto space-y-1"></div>
+                    <button id="runDiagnosticsBtn" class="mt-2 text-sm text-primary hover:underline"><i class="fa-solid fa-stethoscope"></i> 重新檢查連線</button>
+                </div>
+            </div>
+            <div class="p-5 border-t border-slate-100 bg-slate-50 flex justify-end gap-3">
+                <button class="close-modal py-2 px-4 border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 transition-colors">取消</button>
+                <button id="saveSettingsBtn" class="py-2 px-6 bg-primary text-white rounded-lg hover:bg-indigo-700 transition-colors font-medium">儲存設定</button>
+            </div>
+        </div>
+
+        <!-- Add/Edit Student Modal -->
+        <div id="studentModal" class="modal-content hidden bg-white rounded-2xl shadow-xl w-full max-w-md transform scale-95 transition-transform duration-300 overflow-hidden">
+            <div class="flex justify-between items-center p-5 border-b border-slate-100">
+                <h3 id="studentModalTitle" class="text-lg font-bold text-slate-800">新增學生</h3>
+                <button class="close-modal text-slate-400 hover:text-slate-600 transition-colors"><i class="fa-solid fa-xmark text-xl"></i></button>
+            </div>
+            <div class="p-5">
+                <input type="hidden" id="editStudentId">
+                <div class="mb-5">
+                    <label class="block text-sm font-medium text-slate-700 mb-1">學生姓名 / 座號</label>
+                    <input type="text" id="studentNameInput" class="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary outline-none" placeholder="例如: 王小明 或 01">
+                </div>
+                <div class="mb-5">
+                    <label class="block text-sm font-medium text-slate-700 mb-2">選擇頭像圖示</label>
+                    <div class="grid grid-cols-6 gap-2" id="avatarSelection"></div>
+                    <input type="hidden" id="selectedAvatar" value="fa-user">
+                </div>
+                <div class="flex gap-3 justify-end mt-6">
+                    <button class="close-modal py-2 px-4 border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 transition-colors">取消</button>
+                    <button id="saveStudentBtn" class="py-2 px-6 bg-primary text-white rounded-lg hover:bg-indigo-700 transition-colors font-medium">儲存</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Add/Edit Class Modal -->
+        <div id="classModal" class="modal-content hidden bg-white rounded-2xl shadow-xl w-full max-w-sm transform scale-95 transition-transform duration-300 overflow-hidden">
+            <div class="flex justify-between items-center p-5 border-b border-slate-100">
+                <h3 id="classModalTitle" class="text-lg font-bold text-slate-800">建立新班級</h3>
+                <button class="close-modal text-slate-400 hover:text-slate-600 transition-colors"><i class="fa-solid fa-xmark text-xl"></i></button>
+            </div>
+            <div class="p-5">
+                <input type="hidden" id="editClassId">
+                <div class="mb-5">
+                    <label class="block text-sm font-medium text-slate-700 mb-1">班級名稱</label>
+                    <input type="text" id="classNameInput" class="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary outline-none" placeholder="例如: 一年A班、204班...">
+                </div>
+                <div class="flex gap-3 justify-end mt-6">
+                    <button class="close-modal py-2 px-4 border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 transition-colors">取消</button>
+                    <button id="saveClassBtn" class="py-2 px-6 bg-primary text-white rounded-lg hover:bg-indigo-700 transition-colors font-medium">儲存</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Point Action Modal -->
+        <div id="pointModal" class="modal-content hidden bg-white rounded-2xl shadow-xl w-full max-w-lg transform scale-95 transition-transform duration-300 overflow-hidden">
+            <div class="flex justify-between items-center p-5 border-b border-slate-100 bg-slate-50">
+                <div>
+                    <h3 class="text-lg font-bold text-slate-800">給予點數</h3>
+                    <p class="text-sm text-slate-500" id="pointTargetName">目標: <span></span></p>
+                </div>
+                <button class="close-modal text-slate-400 hover:text-slate-600 transition-colors"><i class="fa-solid fa-xmark text-xl"></i></button>
+            </div>
+            <div class="p-5 max-h-[75vh] overflow-y-auto">
+                <input type="hidden" id="targetStudentId">
+                <button id="viewPetBtn" class="w-full mb-4 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 font-semibold text-sm hover:bg-amber-100">🐣 查看／照顧寵物</button>
+                <h4 class="font-medium text-secondary mb-3 flex items-center gap-2"><i class="fa-solid fa-circle-plus"></i> 加分項目</h4>
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-6" id="positiveShortcuts"></div>
+                <h4 class="font-medium text-danger mb-3 flex items-center gap-2"><i class="fa-solid fa-circle-minus"></i> 扣分項目</h4>
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-6" id="negativeShortcuts"></div>
+                <div class="border-t border-slate-100 pt-4 mt-2 mb-4">
+                    <h4 class="font-medium text-slate-700 mb-3 text-sm">自訂分數</h4>
+                    <div class="flex items-center gap-2">
+                        <input type="number" id="customPointValue" value="1" class="w-20 px-3 py-2 border border-slate-300 rounded-lg text-center font-bold focus:outline-none focus:border-primary">
+                        <input type="text" id="customPointReason" placeholder="輸入原因 (選填)" class="flex-grow px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:border-primary">
+                        <button class="bg-primary text-white px-4 py-2 rounded-lg font-medium hover:bg-indigo-700 transition-colors" id="btnCustomPoint">確定</button>
+                    </div>
+                </div>
+                <div class="border-t border-slate-100 pt-4">
+                    <h4 class="font-medium text-slate-700 mb-2 text-sm"><i class="fa-solid fa-clock-rotate-left"></i> 最近紀錄</h4>
+                    <div id="pointHistoryList" class="text-xs text-slate-500 space-y-1 max-h-32 overflow-y-auto"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Pet Modal -->
+        <div id="petModal" class="modal-content hidden bg-white rounded-2xl shadow-xl w-full max-w-lg transform scale-95 transition-transform duration-300 overflow-hidden max-h-[92vh] flex flex-col">
+            <div class="flex justify-between items-center p-4 border-b border-slate-100 bg-slate-50">
+                <h3 class="text-lg font-bold text-slate-800">🐣 <span id="petOwner"></span> 的寵物</h3>
+                <button class="close-modal text-slate-400 hover:text-slate-600 p-1"><i class="fa-solid fa-xmark text-xl"></i></button>
+            </div>
+            <div id="petBody" class="p-4 overflow-y-auto space-y-4"></div>
+        </div>
+
+        <!-- Confirm Modal -->
+        <div id="confirmModal" class="modal-content hidden bg-white rounded-2xl shadow-xl w-full max-w-sm transform scale-95 transition-transform duration-300 overflow-hidden">
+            <div class="p-6 text-center">
+                <div class="w-16 h-16 rounded-full bg-red-100 text-danger flex items-center justify-center mx-auto mb-4 text-3xl"><i class="fa-solid fa-triangle-exclamation"></i></div>
+                <h3 id="confirmTitle" class="text-xl font-bold text-slate-800 mb-2">確認？</h3>
+                <p id="confirmMessage" class="text-slate-600 mb-6">此動作無法復原。</p>
+                <div class="flex gap-3 justify-center">
+                    <button class="close-modal flex-1 py-2 px-4 border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 transition-colors font-medium">取消</button>
+                    <button id="confirmActionBtn" class="flex-1 py-2 px-4 bg-danger text-white rounded-lg hover:bg-red-600 transition-colors font-medium">確定執行</button>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <div id="toast-container"></div>
+
+    <script>
+    // =====================================================
+    // Firebase 設定
+    // =====================================================
+    const FIREBASE_CONFIG = {
+        apiKey: "AIzaSyA-UEARZaN8_yDKy57mD2xi0Tuq4xHNbkM",
+        authDomain: "project-1e4c3.firebaseapp.com",
+        databaseURL: "https://project-1e4c3-default-rtdb.asia-southeast1.firebasedatabase.app",
+        projectId: "project-1e4c3",
+        storageBucket: "project-1e4c3.firebasestorage.app",
+        messagingSenderId: "503446081970",
+        appId: "1:503446081970:web:fc4be397fefedae3b8d4ab"
+    };
+    const FIRESTORE_COLLECTION = 'classroom';
+    const FIRESTORE_DOC = 'main';
+    
+    // =====================================================
+    // 常數
+    // =====================================================
+    const CONFIG = { STORAGE_KEY: "classroom_point_system_data" };
+    const LOCAL_CLASS_KEY  = "classroom_current_class_id";
+
+    const avatarIcons = ['fa-user','fa-face-smile','fa-cat','fa-dog','fa-dragon','fa-frog','fa-robot','fa-ghost','fa-kiwi-bird','fa-snowman','fa-meteor','fa-star'];
+    const colors = ['bg-red-500','bg-orange-500','bg-amber-500','bg-green-500','bg-emerald-500','bg-teal-500','bg-cyan-500','bg-blue-500','bg-indigo-500','bg-violet-500','bg-purple-500','bg-fuchsia-500','bg-pink-500'];
+
+    // =====================================================
+    // 應用程式狀態
+    // =====================================================
+    let state = {
+        isTeacher: false,
+        loggedInStudentId: null,
+        classes: [],
+        currentClassId: null,
+        sortBy: 'id',
+        adminPin: '1234',
+        shortcuts: {
+            positive: [
+                { id: 'p1', label: '積極發言',  icon: 'fa-hand',                points: 1 },
+                { id: 'p2', label: '幫助同學',  icon: 'fa-hands-holding-child', points: 1 },
+                { id: 'p3', label: '團隊合作',  icon: 'fa-users',               points: 2 },
+                { id: 'p4', label: '作業優良',  icon: 'fa-book-open',           points: 2 },
+                { id: 'p5', label: '認真聽講',  icon: 'fa-ear-listen',          points: 1 },
+                { id: 'p6', label: '表現傑出',  icon: 'fa-trophy',              points: 3 },
+            ],
+            negative: [
+                { id: 'n1', label: '上課講話',  icon: 'fa-comment-slash',       points: -1 },
+                { id: 'n2', label: '未交作業',  icon: 'fa-book-skull',          points: -2 },
+                { id: 'n3', label: '遲到',      icon: 'fa-clock',               points: -1 },
+                { id: 'n4', label: '分心/發呆', icon: 'fa-eye-slash',           points: -1 },
+                { id: 'n5', label: '干擾秩序',  icon: 'fa-ban',                 points: -2 },
+                { id: 'n6', label: '不尊重',    icon: 'fa-thumbs-down',         points: -3 },
+            ]
+        }
+    };
+
+    let confirmActionCallback = null;
+    let modalCloseTimeout = null;
+
+    // =====================================================
+    // Firebase / 資料同步
+    // 原則：每個操作先記成「待上傳清單」，再用交易 (transaction)
+    // 套用到雲端「最新版本」上，因此多台裝置同時操作不會互相覆蓋。
+    // =====================================================
+    const QUEUE_KEY  = 'classroom_pending_ops';
+    const BACKUP_KEY = 'classroom_auto_backups';
+    const ARCHIVE_THRESHOLD = 700000;  // 位元組；Firestore 單一文件上限約 1MB
+    const ARCHIVE_KEEP = 30;           // 封存後每位學生保留在主文件的紀錄數
+
+    let docRef = null;
+    let unsubscribe = null;
+    let baseData = null;               // 最後一次從雲端取得的資料
+    let memoryQueue = [];              // localStorage 不可用時的備援
+    let flushing = false;
+    let retryTimer = null;
+    let lastViewJson = '';
+    let lastSyncErrorCode = null;
+
+    function logDiag(msg) {
+        const box = document.getElementById('diagnosticsBox');
+        if (!box) return;
+        const time = new Date().toLocaleTimeString('zh-TW', { hour12: false });
+        const line = document.createElement('div');
+        line.textContent = `[${time}] ${msg}`;
+        box.appendChild(line);
+        box.scrollTop = box.scrollHeight;
+    }
+
+    function setSyncStatus(status, detail) {
+        const el  = document.getElementById('syncIndicator');
+        const txt = document.getElementById('syncText');
+        const map = {
+            ok:      ['bg-green-100 text-green-700',  'fa-cloud',          '已同步'],
+            saving:  ['bg-blue-100 text-blue-700',    'fa-cloud-arrow-up', '儲存中...'],
+            error:   ['bg-red-100 text-red-700',      'fa-cloud-bolt',     '同步失敗'],
+            offline: ['bg-slate-100 text-slate-500',  'fa-power-off',         '離線模式'],
+            connecting: ['bg-amber-100 text-amber-700', 'fa-cloud',        '連線中...'],
+        };
+        const [cls, icon, label] = map[status] || map.ok;
+        el.className = `fixed bottom-3 left-3 z-[999] text-[11px] px-2 py-1 rounded-full flex items-center gap-1 shadow-sm transition-all ${cls}`;
+
+        // 只要不是「連線中」，就隱藏登入畫面上的「正在連接雲端資料...」提示
+        if (status !== 'connecting') {
+            document.getElementById('overlaySyncHint')?.classList.add('hidden');
+        }
+        el.querySelector('i').className = `fa-solid ${icon} text-xs`;
+        txt.textContent = label;
+
+        const banner = document.getElementById('syncBanner');
+        const bannerText = document.getElementById('syncBannerText');
+        if (status === 'error' || status === 'offline') {
+            bannerText.innerHTML = `<i class="fa-solid fa-triangle-exclamation"></i> ${detail || '雲端同步發生問題，資料可能只存在這台裝置'}`;
+            banner.classList.add('show');
+        } else {
+            banner.classList.remove('show');
+        }
+        if (detail) logDiag(detail);
+    }
+
+    function friendlyFirestoreError(err) {
+        lastSyncErrorCode = err && err.code;
+        if (!err) return '未知錯誤';
+        switch (err.code) {
+            case 'permission-denied':
+                return '權限被拒絕（permission-denied）：請到 Firebase 主控台 → Firestore Database → 規則，確認已發布允許讀寫的規則。';
+            case 'unavailable':
+                return '目前無法連線到伺服器（unavailable）：請檢查網路連線，或稍後再試。';
+            case 'not-found':
+                return '找不到 Firestore 資料庫（not-found）：請確認已在 Firebase 主控台建立 Firestore Database。';
+            case 'failed-precondition':
+                return 'Firestore 尚未啟用或設定不完整（failed-precondition）。';
+            default:
+                return `發生錯誤（${err.code || err.message}）`;
+        }
+    }
+
+
+    const clone = o => JSON.parse(JSON.stringify(o));
+
+    function snapshotOfState() {
+        return clone({ classes: state.classes, adminPin: state.adminPin, shortcuts: state.shortcuts });
+    }
+
+    function readQueue() {
+        try { return JSON.parse(localStorage.getItem(QUEUE_KEY)) || memoryQueue; }
+        catch (e) { return memoryQueue; }
+    }
+    function writeQueue(q) {
+        memoryQueue = q;
+        try { localStorage.setItem(QUEUE_KEY, JSON.stringify(q)); }
+        catch (e) { logDiag('本機暫存寫入失敗：' + e.message); }
+    }
+
+    // 所有資料修改都集中在這裡。回傳 false 代表操作不成立（例如分數不足）
+    function applyOp(data, op) {
+        const a = op.args;
+        data.classes = data.classes || [];
+        normalizeData(data);
+        const cls = data.classes.find(c => c.id === a.classId);
+        if (cls) cls.students = cls.students || [];
+        const s = cls?.students.find(x => x.id === a.studentId);
+        const pet = a.petId ? s?.pets?.find(p => p.id === a.petId) : s?.pets?.[0];
+        const alive = pet && !pet.dead;
+        const log = (points, reason, ts, target) => {
+            (target.history = target.history || []).push({ ts, points, reason, scoreAfter: target.score });
+        };
+        switch (op.type) {
+            case 'addPoints':
+                if (!s) return false;
+                s.score += a.points; log(a.points, a.reason, a.ts, s); return true;
+            case 'resetPoints':
+                if (!cls) return false;
+                cls.students.forEach(x => {
+                    const old = x.score; x.score = 0; x.spent = 0; x.bonus = 0;   // 寵物與背包保留
+                    if (old !== 0) log(-old, '重置歸零', a.ts, x);
+                });
+                return true;
+            case 'addClass':
+                if (data.classes.some(c => c.id === a.classId)) return false;
+                data.classes.push({ id: a.classId, name: a.name, students: [] }); return true;
+            case 'renameClass':  if (!cls) return false; cls.name = a.name; return true;
+            case 'deleteClass':  if (!cls) return false; data.classes = data.classes.filter(c => c.id !== a.classId); return true;
+            case 'addStudent':
+                if (!cls || s) return false;
+                cls.students.push({ id: a.studentId, name: a.name, avatar: a.avatar, score: 0, history: [] }); return true;
+            case 'editStudent':  if (!s) return false; s.name = a.name; s.avatar = a.avatar; return true;
+            case 'deleteStudent': if (!s) return false; cls.students = cls.students.filter(x => x.id !== a.studentId); return true;
+            case 'setPin':       data.adminPin = a.pin; return true;
+            case 'setShortcuts': data.shortcuts = a.shortcuts; return true;
+            case 'restore':
+                data.classes = clone(a.data.classes); data.adminPin = a.data.adminPin; data.shortcuts = a.data.shortcuts;
+                normalizeData(data);
+                return true;
+            case 'adopt': {
+                if (!s || !SPECIES[a.species]) return false;
+                const cost = adoptCost(s);
+                s.pets = s.pets || [];
+                const petId = a.petId || op.id;
+                if (s.pets.length >= MAX_PETS || s.pets.some(p => p.id === petId) || availablePoints(s) < cost) return false;
+                if (cost) s.spent = (s.spent || 0) + cost;
+                s.adopted = (s.adopted || 0) + 1;
+                s.pets.push({ id: petId, species: a.species, name: a.name, exp: 0, damage: 0, curve: CURVE, bornAt: a.ts });
+                return true;
+            }
+            case 'renamePet':    if (!alive) return false; pet.name = a.name; return true;
+            case 'setIcon':
+                if (!s || (a.petId && !alive)) return false;
+                s.iconPet = a.petId || null; return true;
+            case 'buy': {
+                const f = FOODS[a.food];
+                if (!f || !(s?.pets || []).some(p => !p.dead && petLevel(p) >= f.minLv) || availablePoints(s) < f.cost) return false;
+                s.spent = (s.spent || 0) + f.cost;
+                s.bag = s.bag || {};
+                s.bag[a.food] = (s.bag[a.food] || 0) + 1;
+                return true;
+            }
+            case 'feed': {
+                const f = FOODS[a.food];
+                if (!alive || !f || !s.bag?.[a.food] || petLevel(pet) < f.minLv) return false;
+                if (petLevel(pet) >= MAX_LEVEL && !pet.damage) return false;
+                const bonus = petLevel(pet) >= 8 ? 1 : 0;
+                s.bag[a.food]--;
+                pet.exp = Math.min(LEVEL_EXP[MAX_LEVEL], pet.exp + f.exp + bonus);
+                pet.damage = Math.max(0, (pet.damage || 0) - f.hp);
+                return true;
+            }
+            case 'pat':
+                if (!alive || pet.patDate === a.day || petLevel(pet) < 2 || petLevel(pet) >= MAX_LEVEL) return false;
+                pet.patDate = a.day; pet.exp = Math.min(LEVEL_EXP[MAX_LEVEL], pet.exp + 1); return true;
+            case 'forage':
+                if (!alive || pet.forageDate === a.day || petLevel(pet) < 5) return false;
+                pet.forageDate = a.day;
+                s.bag = s.bag || {};
+                s.bag[a.food] = (s.bag[a.food] || 0) + 1;
+                return true;
+            case 'startBattle': {
+                const st = STAGES[a.stage];
+                if (!alive || !st || petLevel(pet) === 0 || availablePoints(s) < st.fee || (s.battle && !s.battle.over)) return false;
+                const count = s.battleDay === a.day ? s.battleCount || 0 : 0;
+                if (count >= DAILY_BATTLES) return false;
+                s.battleDay = a.day; s.battleCount = count + 1;
+                s.spent = (s.spent || 0) + st.fee;
+                s.battle = newBattle(pet, a.battleId, a.stage, a.seed);
+                return true;
+            }
+            case 'battleMove': {
+                const b = s?.battle;
+                if (!b || b.id !== a.battleId || b.over || b.turn !== a.turn) return false;
+                const fighter = (s.pets || []).find(p => p.id === b.petId);
+                if (!fighter || fighter.dead) return false;
+                const hpBefore = b.myHp;
+                if (!battleRound(b, fighter, a.move)) return false;
+                fighter.damage = Math.max(0, (fighter.damage || 0) + hpBefore - b.myHp);
+                if (b.over === 'dead') { fighter.dead = true; if (s.iconPet === fighter.id) s.iconPet = null; }
+                if (b.over === 'win') {
+                    s.bonus = (s.bonus || 0) + STAGES[b.stage].reward;
+                    s.won = [...new Set([...(s.won || []), b.stage])];
+                }
+                return true;
+            }
+            case 'clearRecords':
+                data.classes.forEach(c => (c.students || []).forEach(x => {
+                    x.score = 0; x.spent = 0; x.bonus = 0; x.history = [];
+                    delete x.battle; delete x.battleDay; delete x.battleCount; delete x.lastBattle;
+                    if (a.withPets) { x.pets = []; x.bag = {}; x.adopted = 0; x.iconPet = null; x.won = []; delete x.cleared; }
+                }));
+                data.archives = [];
+                return true;
+        }
+        return false;
+    }
+
+    function applyRemoteData(data) {
+        normalizeData(data);
+        state.classes   = data.classes   || [];
+        state.adminPin  = data.adminPin  || state.adminPin;
+        if (data.shortcuts) state.shortcuts = data.shortcuts;
+
+        const saved = localStorage.getItem(LOCAL_CLASS_KEY);
+        if (!state.classes.find(c => c.id === state.currentClassId)) {
+            state.currentClassId =
+                (saved && state.classes.find(c => c.id === saved))
+                    ? saved
+                    : (state.classes[0] ? state.classes[0].id : null);
+        }
+    }
+
+    // 畫面 = 雲端版本 + 尚未上傳的操作
+    function rebuildView() {
+        const view = clone(baseData || { classes: [] });
+        readQueue().forEach(op => {
+            if (!(view.appliedOps || []).includes(op.id)) applyOp(view, op);
+        });
+        applyRemoteData(view);
+        const json = JSON.stringify([state.classes, state.adminPin, state.shortcuts]);
+        if (json !== lastViewJson) { lastViewJson = json; refreshUI(); }
+    }
+
+    function commit(type, args) {
+        const op = { id: generateId(), type, args };
+        if (!applyOp(snapshotOfState(), op)) { showToast('目前無法執行這個動作', 'error'); return false; }
+        writeQueue([...readQueue(), op]);
+        rebuildView();
+        flush();
+        return true;
+    }
+
+    function setBase(data) {
+        baseData = clone(data);
+        try { localStorage.setItem(CONFIG.STORAGE_KEY, JSON.stringify(baseData)); }
+        catch (e) { logDiag('本機快取寫入失敗：' + e.message); }
+        dailyBackup(baseData);
+    }
+
+    // 每天自動在本機留一份備份（最多 5 份）；force 用於刪除、還原等動作之前
+    function dailyBackup(data, force) {
+        try {
+            if (!data?.classes?.length) return;
+            const list = JSON.parse(localStorage.getItem(BACKUP_KEY) || '[]');
+            if (!force && list.some(b => b.day === todayKey())) return;
+            list.unshift({ day: todayKey(), ts: Date.now(), data: clone(data) });
+            while (list.length > 5) list.pop();
+            for (;;) {
+                try { localStorage.setItem(BACKUP_KEY, JSON.stringify(list)); break; }
+                catch (e) { if (list.length <= 1) throw e; list.pop(); }
+            }
+        } catch (e) { logDiag('自動備份失敗：' + e.message); }
+    }
+
+    // 文件接近容量上限時，把較舊的紀錄搬到封存文件（不刪除任何紀錄）
+    function splitArchive(data) {
+        if (new Blob([JSON.stringify(data)]).size < ARCHIVE_THRESHOLD) return null;
+        const entries = [];
+        data.classes.forEach(c => (c.students || []).forEach(s => {
+            if ((s.history || []).length > ARCHIVE_KEEP) {
+                entries.push({ classId: c.id, studentId: s.id, history: s.history.splice(0, s.history.length - ARCHIVE_KEEP) });
+            }
+        }));
+        if (!entries.length) return null;
+        const id = 'archive_' + generateId();
+        data.archives = [...(data.archives || []), id];
+        return { id, entries };
+    }
+
+    function demoData() {
+        const student = (name, avatar, score) => ({ id: generateId(), name, avatar, score, history: [] });
+        return {
+            classes: [{ id: generateId(), name: '範例班級 (Demo Class)', students: [
+                student('王小明', 'fa-face-smile', 5), student('陳大牛', 'fa-cat', 2), student('林美美', 'fa-star', 8)] }],
+            adminPin: state.adminPin,
+            shortcuts: state.shortcuts
+        };
+    }
+
+    async function writeTransaction(ops, allowArchive) {
+        const db = firebase.firestore();
+        return db.runTransaction(async tx => {
+            const snap = await tx.get(docRef);
+            // 只有雲端確實沒有文件時才建立（優先使用這台裝置的資料）
+            const data = snap.exists ? snap.data() : clone(baseData?.classes?.length ? baseData : demoData());
+            const applied = data.appliedOps || [];
+            ops.forEach(op => {
+                if (applied.includes(op.id)) return;
+                applyOp(data, op);
+                applied.push(op.id);
+            });
+            data.appliedOps = applied.slice(-500);
+            const archive = allowArchive ? splitArchive(data) : null;
+            if (archive) tx.set(db.collection(FIRESTORE_COLLECTION).doc(archive.id), { entries: archive.entries });
+            tx.set(docRef, data);
+            return data;
+        });
+    }
+
+    async function flush(seed) {
+        if (!docRef || flushing) return;
+        const ops = readQueue();
+        if (!ops.length && !seed) return;
+        flushing = true;
+        clearTimeout(retryTimer);
+        setSyncStatus('saving');
+        try {
+            let data;
+            try { data = await writeTransaction(ops, true); }
+            catch (err) {
+                if (err.code !== 'permission-denied') throw err;
+                data = await writeTransaction(ops, false);   // 規則不允許寫封存文件時
+            }
+            const done = new Set(ops.map(o => o.id));
+            writeQueue(readQueue().filter(o => !done.has(o.id)));
+            setBase(data);
+            flushing = false;
+            setSyncStatus('ok');
+            logDiag('寫入雲端成功');
+            rebuildView();
+            if (readQueue().length) flush();
+        } catch (err) {
+            flushing = false;
+            console.error('Firestore write error:', err);
+            const n = readQueue().length;
+            setSyncStatus('error', `${friendlyFirestoreError(err)}（有 ${n} 筆變更暫存在這台裝置，連線恢復後會自動上傳，請勿清除瀏覽器資料）`);
+            retryTimer = setTimeout(() => flush(), 5000 + Math.random() * 10000);
+        }
+    }
+
+    function loadLocalCache() {
+        try {
+            state.currentClassId = localStorage.getItem(LOCAL_CLASS_KEY) || null;
+            const cached = localStorage.getItem(CONFIG.STORAGE_KEY);
+            if (cached) { baseData = JSON.parse(cached); dailyBackup(baseData); }
+        } catch(e) { console.error(e); }
+        rebuildView();
+    }
+
+    function startFirebaseSync() {
+        setSyncStatus('connecting', '正在初始化 Firebase...');
+        if (typeof firebase === 'undefined') {
+            setSyncStatus('error', '無法載入 Firebase 程式庫：目前網路可能封鎖了 gstatic / jsdelivr / unpkg，請換網路（如手機熱點）或關閉廣告攔截後重新整理。');
+            document.getElementById('overlaySyncHint').classList.add('hidden');
+            return;
+        }
+        try {
+            if (!firebase.apps || !firebase.apps.length) {
+                firebase.initializeApp(FIREBASE_CONFIG);
+            }
+            docRef = firebase.firestore().collection(FIRESTORE_COLLECTION).doc(FIRESTORE_DOC);
+            logDiag('Firebase 初始化成功，開始監聽文件: ' + FIRESTORE_COLLECTION + '/' + FIRESTORE_DOC);
+
+            if (unsubscribe) unsubscribe();
+            unsubscribe = docRef.onSnapshot({ includeMetadataChanges: true }, snap => {
+                if (snap.metadata.hasPendingWrites) return;
+                if (snap.exists) {
+                    // 不讓裝置上的舊快取蓋掉較新的資料
+                    if (snap.metadata.fromCache && baseData) return;
+                    setBase(snap.data());
+                    setSyncStatus('ok');
+                    rebuildView();
+                    flush();
+                } else if (!snap.metadata.fromCache) {
+                    logDiag('雲端文件不存在，將建立初始資料');
+                    flush(true);
+                }
+            }, err => {
+                console.error('Firestore listener error:', err);
+                const msg = friendlyFirestoreError(err);
+                setSyncStatus('error', msg);
+                showToast('無法連線雲端：' + msg, 'error');
+            });
+
+        } catch(e) {
+            console.error('Firebase init error:', e);
+            setSyncStatus('error', '初始化 Firebase 失敗：' + e.message);
+        }
+    }
+
+    // ---------- 手動備份與還原 ----------
+    function downloadFile(content, filename, type) {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([content], { type }));
+        a.download = filename;
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    }
+    function downloadBackup() {
+        downloadFile(JSON.stringify(snapshotOfState()), `課堂備份_${new Date().toISOString().slice(0, 10)}.json`, 'application/json');
+        showToast('備份檔已下載', 'success');
+    }
+    function askRestore(data, label) {
+        if (!Array.isArray(data?.classes) || !data.classes.every(c => c && Array.isArray(c.students))) {
+            showToast('這不是有效的備份檔', 'error'); return;
+        }
+        confirmAction('還原備份', `將用「${label}」取代目前雲端上所有班級、分數與寵物。確定嗎？`, () => {
+            dailyBackup(snapshotOfState(), true);
+            commit('restore', { data: {
+                classes: data.classes,
+                adminPin: data.adminPin || state.adminPin,
+                shortcuts: data.shortcuts || state.shortcuts
+            } });
+            showToast('已還原備份', 'success');
+        });
+    }
+    function restoreFromFile(e) {
+        const file = e.target.files[0];
+        e.target.value = '';
+        if (!file) return;
+        file.text().then(text => askRestore(JSON.parse(text), file.name))
+            .catch(() => showToast('無法讀取備份檔', 'error'));
+    }
+    function restoreLatestAuto() {
+        let list = [];
+        try { list = JSON.parse(localStorage.getItem(BACKUP_KEY) || '[]'); } catch (e) {}
+        const i = Number(document.getElementById('autoBackupSelect').value);
+        if (!list[i]) { showToast('這台裝置還沒有自動備份', 'error'); return; }
+        askRestore(list[i].data, '自動備份 ' + formatDateTime(list[i].ts).date + ' ' + formatDateTime(list[i].ts).time);
+    }
+    function renderAutoBackups() {
+        let list = [];
+        try { list = JSON.parse(localStorage.getItem(BACKUP_KEY) || '[]'); } catch (e) {}
+        document.getElementById('autoBackupSelect').innerHTML = list.length
+            ? list.map((b, i) => { const t = formatDateTime(b.ts); return `<option value="${i}">${t.date} ${t.time}</option>`; }).join('')
+            : '<option value="-1">尚無自動備份</option>';
+    }
+
+    function runDiagnostics() {
+        const box = document.getElementById('diagnosticsBox');
+        if (box) box.innerHTML = '';
+        logDiag('開始檢查連線...');
+        if (typeof firebase === 'undefined') {
+            logDiag('❌ Firebase SDK 未載入成功，請檢查網路或廣告攔截套件');
+            return;
+        }
+        logDiag('✅ Firebase SDK 已載入');
+        if (!docRef) {
+            logDiag('⚠️ 尚未建立 Firestore 連線，嘗試重新連線...');
+            startFirebaseSync();
+            return;
+        }
+        docRef.get({ source: 'server' }).then(snap => {
+            logDiag('✅ 成功連線到 Firestore 伺服器');
+            logDiag(snap.exists ? '✅ 雲端文件存在，資料筆數: ' + ((snap.data().classes||[]).length) + ' 個班級' : '⚠️ 雲端文件不存在（將自動建立）');
+            setSyncStatus('ok');
+        }).catch(err => {
+            const msg = friendlyFirestoreError(err);
+            logDiag('❌ 連線測試失敗：' + msg);
+            setSyncStatus('error', msg);
+        });
+    }
+
+    function refreshUI() {
+        if (petView) renderPetModal();
+        const loginSel = document.getElementById('loginClassSelect');
+        const prevLogin = loginSel.value;
+        renderLoginClassSelect();
+        if (prevLogin && state.classes.some(c => c.id === prevLogin)) loginSel.value = prevLogin;
+
+        renderPointShortcuts();
+
+        const main = document.getElementById('mainContent');
+        if (main.style.display !== 'none') {
+            if (state.isTeacher) renderClassSelect();
+            else updateClassHeader();
+            renderStudents();
+            renderStats();
+        }
+    }
+
+    // =====================================================
+    // 寵物養成：資料定義
+    // =====================================================
+    // LEVEL_EXP[n] = 升到 Lv.n 需要的累積成長值（越後面需要越多）
+    const LEVEL_EXP = [0, 10, 30, 60, 100, 155, 225, 315, 425, 560, 720];
+    const OLD_LEVEL_EXP = [0, 5, 12, 22, 35, 52, 74, 102, 137, 180, 235];
+    const CURVE = 2;   // 升級門檻版本
+    const MAX_LEVEL = LEVEL_EXP.length - 1;
+    const FOODS = {
+        berry: { name: '能量莓果', emoji: '🍇', cost: 1,  exp: 1,  hp: 3,   minLv: 0 },
+        apple: { name: '蜜蘋果',   emoji: '🍎', cost: 3,  exp: 4,  hp: 8,  minLv: 0 },
+        meal:  { name: '豪華便當', emoji: '🍱', cost: 5,  exp: 7,  hp: 15,  minLv: 4 },
+        cake:  { name: '星星蛋糕', emoji: '🍰', cost: 10, exp: 15, hp: 30, minLv: 7 }
+    };
+    const SPECIES = {
+        fire:    { name: '焰焰龍', egg: '火焰蛋', main: '#f97316', light: '#fed7aa', dark: '#c2410c',
+                   skills: ['火花爪','暖暖抱抱','小火花','火焰噴嚏','熔岩嗅覺','烈焰翅膀','火環舞','炎之守護','太陽吐息','不滅聖焰'] },
+        water:   { name: '泡泡靈', egg: '海洋蛋', main: '#0ea5e9', light: '#bae6fd', dark: '#0369a1',
+                   skills: ['泡泡拍','清涼抱抱','泡泡射擊','水花翻滾','潛水尋寶','浪花之翼','漩渦舞','海之守護','彩虹噴泉','深海聖歌'] },
+        leaf:    { name: '芽芽獸', egg: '森林蛋', main: '#22c55e', light: '#bbf7d0', dark: '#15803d',
+                   skills: ['葉片斬','青草抱抱','種子彈','藤蔓鞦韆','森林尋寶','飛葉之翼','花瓣舞','樹之守護','百花盛開','生命之樹'] },
+        thunder: { name: '啾啾雷', egg: '雷電蛋', main: '#eab308', light: '#fef08a', dark: '#a16207',
+                   skills: ['電光啄','酥麻抱抱','靜電啾啾','閃光衝刺','雷達尋寶','電光之翼','雷鳴舞','雲之守護','極光風暴','天雷神鳴'] }
+    };
+    // 各等級實際解鎖的遊戲功能（所有寵物共通）
+    const PERKS = {
+        1: '孵化成功，並學會第一個戰鬥技能',
+        3: '解鎖新的戰鬥技能',
+        6: '解鎖新的戰鬥技能',
+        9: '解鎖戰鬥必殺技',
+        2: '解鎖「每日摸摸」：每天免費成長 +1',
+        4: '解鎖食物「豪華便當」',
+        5: '解鎖「每日覓食」：每天免費撿到 1 份食物',
+        7: '解鎖食物「星星蛋糕」',
+        8: '美食家：每次餵食額外成長 +1',
+        10: '傳說型態：皇冠與光環'
+    };
+
+    const NEW_PET_COST = 30;     // 第二隻起的領養費用
+    const MAX_PETS = 6;
+    const DAILY_BATTLES = 3;     // 每位學生每天可比賽次數
+    const BATTLE_ROUNDS = 12;   // 回合上限
+    // 比賽關卡：lv 為建議等級，fee 為報名分數，reward 為勝利獎勵
+    const STAGES = [
+        { name: '稻草人偶',   icon: '🌾', lv: 1, fee: 3,  reward: 7 },
+        { name: '頑石巨人',   icon: '🗿', lv: 3, fee: 4,  reward: 10 },
+        { name: '機械守衛',   icon: '🤖', lv: 5, fee: 5,  reward: 13 },
+        { name: '暗影魔獸',   icon: '👾', lv: 7, fee: 7,  reward: 18 },
+        { name: '冠軍大魔王', icon: '👑', lv: 9, fee: 10, reward: 27 }
+    ];
+
+    // 寵物能力值（各屬性有專長）
+    function petStats(pet) {
+        const lv = petLevel(pet), k = pet.species;
+        return {
+            hp:    Math.round((20 + lv * 12) * (k === 'water' ? 1.15 : 1)),
+            power: Math.round((5 + lv * 7)   * (k === 'fire' ? 1.12 : 1)),
+            magic: Math.round((5 + lv * 8)   * (k === 'leaf' ? 1.2 : 1)),
+            agi:   Math.round((5 + lv * 6)   * (k === 'thunder' ? 1.35 : 1))
+        };
+    }
+    function petHp(pet) { return pet.dead ? 0 : Math.max(0, petStats(pet).hp - (pet.damage || 0)); }
+    function petTitle(pet) { return pet.name || (petLevel(pet) === 0 ? SPECIES[pet.species].egg : SPECIES[pet.species].name); }
+    function adoptCost(s) { return (s.adopted || 0) === 0 ? 0 : NEW_PET_COST; }
+    function battlesLeft(s) { return DAILY_BATTLES - (s.battleDay === todayKey() ? s.battleCount || 0 : 0); }
+    function avatarPet(s) { return (s.pets || []).find(p => p.id === s.iconPet && !p.dead) || null; }
+
+    // 舊版（每人一隻、背包在寵物身上）自動轉成新版資料
+    function upgradeCurve(pet) {
+        if (pet.curve === CURVE) return;
+        const old = pet.exp || 0;
+        let lv = 0;
+        while (lv < 10 && old >= OLD_LEVEL_EXP[lv + 1]) lv++;
+        const part = lv < 10 ? (old - OLD_LEVEL_EXP[lv]) / (OLD_LEVEL_EXP[lv + 1] - OLD_LEVEL_EXP[lv]) : 0;
+        pet.exp = lv < 10 ? Math.floor(LEVEL_EXP[lv] + part * (LEVEL_EXP[lv + 1] - LEVEL_EXP[lv])) : LEVEL_EXP[10];
+        pet.curve = CURVE;
+    }
+    function normalizeData(data) {
+        (data.classes || []).forEach(c => (c.students || []).forEach(s => {
+            if (!s.pet) return;
+            const old = s.pet;
+            s.pets = s.pets || [];
+            s.bag = s.bag || {};
+            Object.entries(old.bag || {}).forEach(([k, n]) => { s.bag[k] = (s.bag[k] || 0) + n; });
+            delete old.bag;
+            old.id = old.id || ('pet_' + s.id + '_' + s.pets.length);
+            s.pets.push(old);
+            s.adopted = (s.adopted || 0) + 1;
+            delete s.pet;
+        }));
+        (data.classes || []).forEach(c => (c.students || []).forEach(s => (s.pets || []).forEach(upgradeCurve)));
+        return data;
+    }
+
+    // 固定亂數：同一場比賽在任何裝置重算，結果都相同
+    function seededRandom(seed) {
+        let a = seed >>> 0;
+        return () => {
+            a = (a + 0x6D2B79F5) >>> 0;
+            let t = Math.imul(a ^ (a >>> 15), 1 | a);
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+    }
+
+    function petLevel(pet) {
+        let lv = 0;
+        while (lv < MAX_LEVEL && (pet?.exp || 0) >= LEVEL_EXP[lv + 1]) lv++;
+        return lv;
+    }
+    function stageName(lv) {
+        if (lv >= 10) return '傳說';
+        if (lv >= 7) return '完全體';
+        if (lv >= 5) return '成熟期';
+        if (lv >= 3) return '成長期';
+        if (lv >= 1) return '幼年期';
+        return '蛋';
+    }
+    function availablePoints(s) { return Math.max(0, (s.score || 0) + (s.bonus || 0) - (s.spent || 0)); }
+    function todayKey() {
+        const d = new Date();
+        return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+    }
+    function escapeHtml(v) {
+        return String(v ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+    }
+
+    // 以向量圖繪製蛋與寵物（不需任何圖片檔）
+    function petSVG(pet, size) {
+        const sp = SPECIES[pet.species] || SPECIES.fire;
+        const lv = petLevel(pet);
+        const open = `<svg viewBox="0 0 120 120" width="${size}" height="${size}" aria-label="${stageName(lv)}"${pet.dead ? ' style="filter:grayscale(1);opacity:.55"' : ''}>`;
+        const star = (x, y, r, c) => `<path d="M${x} ${y-r}L${x+r*.3} ${y-r*.3}L${x+r} ${y}L${x+r*.3} ${y+r*.3}L${x} ${y+r}L${x-r*.3} ${y+r*.3}L${x-r} ${y}L${x-r*.3} ${y-r*.3}Z" fill="${c}"/>`;
+        if (lv === 0) {
+            const p = (pet.exp || 0) / LEVEL_EXP[1];
+            return `${open}<ellipse cx="60" cy="108" rx="32" ry="6" fill="#0002"/>
+                <path d="M60 14C36 14 24 52 24 72C24 94 40 108 60 108S96 94 96 72C96 52 84 14 60 14Z" fill="${sp.light}" stroke="${sp.dark}" stroke-width="3"/>
+                <circle cx="46" cy="48" r="8" fill="${sp.main}"/><circle cx="76" cy="68" r="11" fill="${sp.main}"/><circle cx="48" cy="86" r="7" fill="${sp.main}"/>
+                ${p >= 0.4 ? `<path d="M30 62l12 7 9-9 8 10" fill="none" stroke="${sp.dark}" stroke-width="3"/>` : ''}
+                ${p >= 0.7 ? `<path d="M59 70l10-10 10 8 13-9" fill="none" stroke="${sp.dark}" stroke-width="3"/>` : ''}
+            </svg>`;
+        }
+        const scale = .55 + (lv - 1) * .05;   // Lv.1 最小，每升一級長大一點
+        let back = '', top = '';
+        if (lv >= 10) back += `<circle cx="60" cy="68" r="52" fill="${sp.light}" opacity=".7"/>` + star(14,30,8,sp.main) + star(106,40,6,sp.main) + star(102,100,7,sp.main);
+        if (lv >= 5) back += `<path d="M34 66Q4 36 8 74Q18 70 20 82Q28 76 36 86Z" fill="${sp.main}" stroke="${sp.dark}" stroke-width="2.5"/><path d="M86 66Q116 36 112 74Q102 70 100 82Q92 76 84 86Z" fill="${sp.main}" stroke="${sp.dark}" stroke-width="2.5"/>`;
+        if (lv >= 3) back += `<path d="M84 94Q110 100 106 76" fill="none" stroke="${sp.main}" stroke-width="9" stroke-linecap="round"/><circle cx="106" cy="74" r="8" fill="${sp.dark}"/>`;
+        // 各屬性專屬的頭部特徵
+        if (pet.species === 'fire')    top = `<path d="M38 42L34 18L52 34Z M82 42L86 18L68 34Z" fill="${sp.dark}"/>`;
+        if (pet.species === 'water')   top = `<path d="M60 8Q74 26 66 34Q60 39 54 34Q46 26 60 8Z" fill="${sp.main}" stroke="${sp.dark}" stroke-width="2"/>`;
+        if (pet.species === 'leaf')    top = `<path d="M60 36V22" stroke="${sp.dark}" stroke-width="3"/><path d="M60 24Q40 6 32 22Q44 34 60 24Z M60 24Q80 6 88 22Q76 34 60 24Z" fill="${sp.main}" stroke="${sp.dark}" stroke-width="2"/>`;
+        if (pet.species === 'thunder') top = `<path d="M62 4L46 24H58L52 40L76 16H63L70 4Z" fill="${sp.main}" stroke="${sp.dark}" stroke-width="2"/>`;
+        const crown = lv >= 10 ? `<path d="M44 36L42 20L52 28L60 14L68 28L78 20L76 36Z" fill="#fbbf24" stroke="#b45309" stroke-width="2"/>` : '';
+        const gem = lv >= 7 ? star(60, 90, 9, '#fde047') : '';
+        return `${open}<ellipse cx="60" cy="112" rx="34" ry="5" fill="#0002"/>
+            <g transform="translate(60 110) scale(${scale}) translate(-60 -110)">${back}${top}
+                <ellipse cx="45" cy="106" rx="12" ry="7" fill="${sp.dark}"/><ellipse cx="75" cy="106" rx="12" ry="7" fill="${sp.dark}"/>
+                <ellipse cx="60" cy="70" rx="35" ry="38" fill="${sp.main}" stroke="${sp.dark}" stroke-width="2.5"/>
+                <ellipse cx="60" cy="86" rx="22" ry="19" fill="${sp.light}"/>
+                <circle cx="48" cy="60" r="7" fill="#1e293b"/><circle cx="72" cy="60" r="7" fill="#1e293b"/>
+                <circle cx="50" cy="57" r="2.6" fill="#fff"/><circle cx="74" cy="57" r="2.6" fill="#fff"/>
+                <ellipse cx="38" cy="71" rx="5" ry="3" fill="#fb7185" opacity=".7"/><ellipse cx="82" cy="71" rx="5" ry="3" fill="#fb7185" opacity=".7"/>
+                <path d="M54 70Q60 77 66 70" fill="none" stroke="#1e293b" stroke-width="2.5" stroke-linecap="round"/>
+                ${gem}${crown}
+            </g></svg>`;
+    }
+
+    // =====================================================
+    // 寵物視窗
+    // =====================================================
+    let petView = null;      // { classId, studentId }
+    let petSignature = '';
+    let chosenEgg = 'fire';
+
+    function findStudent(data, classId, studentId) {
+        return data.classes.find(c => c.id === classId)?.students.find(s => s.id === studentId) || null;
+    }
+    function canCare(studentId) { return state.isTeacher || state.loggedInStudentId === studentId; }
+
+    function openPetModal(studentId) {
+        petView = { classId: state.currentClassId, studentId, petId: null, adopting: false, battleId: null, confirmStage: null };
+        petSignature = '';
+        stopBattleAnimation();
+        renderPetModal();
+        openModal('petModal');
+    }
+
+    function currentPet(s) {
+        const pets = s.pets || [];
+        return pets.find(p => p.id === petView.petId) || pets.find(p => !p.dead) || pets[0] || null;
+    }
+
+    function renderPetModal() {
+        if (!petView) return;
+        const s = findStudent(state, petView.classId, petView.studentId);
+        const body = document.getElementById('petBody');
+        if (!s) { body.innerHTML = '<p class="text-center text-slate-500">找不到這位學生</p>'; return; }
+        const care = canCare(s.id);
+        document.getElementById('petOwner').textContent = s.name;
+        // 尚未結束的比賽一定要打完或逃跑
+        if (s.battle && (!s.battle.over || petView.battleId === s.battle.id) && (s.pets || []).some(p => p.id === s.battle.petId)) {
+            petView.battleId = s.battle.id;
+            petSignature = '';
+            renderBattle(s, care);
+            return;
+        }
+        const sig = JSON.stringify([s.name, s.score, s.spent, s.bonus, s.pets, s.bag, s.iconPet, s.won,
+            s.battleDay, s.battleCount, care, todayKey(), petView.petId, petView.adopting, petView.confirmStage]);
+        if (sig === petSignature) return;   // 沒有變化就不重畫，避免打斷輸入與比賽動畫
+        petSignature = sig;
+
+        const pets = s.pets || [];
+        const wallet = `<div class="flex justify-center gap-2 text-sm flex-wrap">
+            <span class="bg-amber-100 text-amber-800 rounded-full px-3 py-1 font-bold">可兌換分數 ${availablePoints(s)}</span>
+            <span class="bg-slate-100 text-slate-600 rounded-full px-3 py-1">總分 ${s.score}・比賽獎勵 ${s.bonus || 0}・已使用 ${s.spent || 0}</span></div>`;
+
+        const pet = currentPet(s);
+        const adopting = !pet || petView.adopting;
+        const tabs = !pets.length ? '' : `<div class="flex gap-2 overflow-x-auto pb-1">${pets.map(p => `
+            <button data-tab="${p.id}" class="shrink-0 border-2 rounded-xl px-2 py-1 flex flex-col items-center ${!adopting && p === pet ? 'border-primary bg-indigo-50' : 'border-slate-200'}">
+                ${petSVG(p, 44)}<span class="text-[11px] max-w-[64px] truncate">${p.dead ? '👼 ' : ''}${escapeHtml(petTitle(p))}</span></button>`).join('')}
+            ${care && pets.length < MAX_PETS ? `<button data-tab="new" class="shrink-0 w-16 border-2 border-dashed rounded-xl text-xs text-slate-500 ${adopting ? 'border-primary bg-indigo-50' : 'border-slate-300'}">＋<br>領養</button>` : ''}</div>`;
+
+        if (adopting) {
+            if (!care) { body.innerHTML = '<p class="text-center text-slate-500 py-8">這位同學還沒有領養寵物蛋</p>'; return; }
+            const cost = adoptCost(s);
+            body.innerHTML = `${wallet}${tabs}
+                <p class="text-center font-bold text-slate-700">選一顆蛋開始孵化${cost ? `（需要 ${cost} 分）` : '（第一隻免費）'}</p>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">${Object.entries(SPECIES).map(([k, v]) => `
+                    <button data-egg="${k}" class="egg-btn border-2 rounded-xl p-2 flex flex-col items-center ${k === chosenEgg ? 'border-primary bg-indigo-50' : 'border-slate-200'}">
+                        ${petSVG({ species: k, exp: 0 }, 80)}<span class="text-sm font-semibold">${v.egg}</span></button>`).join('')}</div>
+                <input id="petNameInput" maxlength="12" placeholder="幫寵物取名字（選填）" class="w-full px-4 py-2 border border-slate-300 rounded-lg outline-none focus:border-primary">
+                <button data-act="adopt" ${availablePoints(s) < cost ? 'disabled' : ''} class="w-full py-3 bg-primary text-white rounded-lg font-bold disabled:bg-slate-300">
+                    ${availablePoints(s) < cost ? `分數不足（需要 ${cost} 分）` : cost ? `用 ${cost} 分領養這顆蛋` : '免費領養這顆蛋'}</button>`;
+            return;
+        }
+
+        const sp = SPECIES[pet.species];
+        const lv = petLevel(pet);
+        const max = lv >= MAX_LEVEL;
+        const cur = LEVEL_EXP[lv], next = max ? cur : LEVEL_EXP[lv + 1];
+        const pct = max ? 100 : Math.round((pet.exp - cur) / (next - cur) * 100);
+        const stats = petStats(pet), hp = petHp(pet), hurt = hp < stats.hp;
+        const bag = s.bag || {};
+        const bar = (value, color) => `<div class="mt-1 h-3 bg-white rounded-full overflow-hidden border"><div class="h-full" style="width:${value}%;background:${color}"></div></div>`;
+
+        const portrait = `<div class="rounded-2xl p-3 text-center" style="background:${sp.light}55">
+                <div class="flex justify-center">${petSVG(pet, 150)}</div>
+                <div class="text-xl font-black">${escapeHtml(petTitle(pet))}
+                    ${care && !pet.dead ? '<button data-act="rename" class="text-slate-400 text-sm" title="改名字"><i class="fa-solid fa-pen"></i></button>' : ''}</div>
+                <div class="text-sm font-bold" style="color:${sp.dark}">Lv.${lv}・${stageName(lv)}${lv ? '・' + sp.name : ''}</div>
+                ${pet.dead ? '<p class="mt-2 font-bold text-slate-600">👼 體力歸零，寵物已經離開了</p>' : `
+                    ${lv ? `<div class="mt-2 text-xs text-left font-bold ${hp < stats.hp * .4 ? 'text-danger' : 'text-slate-600'}">❤️ 體力 ${hp} / ${stats.hp}${hp < stats.hp * .4 ? '（危險！快餵食）' : ''}</div>${bar(hp / stats.hp * 100, '#ef4444')}` : ''}
+                    <div class="mt-2 text-xs text-left text-slate-600">${max ? '已達最高等級！' : lv === 0 ? `🥚 孵化進度 ${pet.exp} / ${next}` : `⭐ 成長值 ${pet.exp} / ${next}（再 ${next - pet.exp} 升級）`}</div>${bar(pct, sp.main)}`}
+                ${care && !pet.dead ? `<button data-act="icon" class="mt-3 text-xs px-3 py-1.5 rounded-full border bg-white font-semibold">${s.iconPet === pet.id ? '↩️ 改回原本的圖示' : '🖼️ 設為我的頭像'}</button>` : ''}
+            </div>`;
+
+        if (pet.dead) { body.innerHTML = wallet + tabs + portrait; return; }
+
+        const today = todayKey();
+        const daily = !care ? '' : `<div class="grid grid-cols-2 gap-2">
+            <button data-act="pat" ${lv < 2 || max || pet.patDate === today ? 'disabled' : ''} class="py-2 rounded-lg bg-pink-500 text-white text-sm font-bold disabled:bg-slate-200 disabled:text-slate-400">🤚 每日摸摸 ${lv < 2 ? '(尚未解鎖)' : pet.patDate === today ? '(今天摸過了)' : ''}</button>
+            <button data-act="forage" ${lv < 5 || pet.forageDate === today ? 'disabled' : ''} class="py-2 rounded-lg bg-teal-600 text-white text-sm font-bold disabled:bg-slate-200 disabled:text-slate-400">🔍 每日覓食 ${lv < 5 ? '(尚未解鎖)' : pet.forageDate === today ? '(今天找過了)' : ''}</button></div>`;
+
+        const foods = Object.entries(FOODS).map(([k, f]) => {
+            const locked = lv < f.minLv;
+            const n = bag[k] || 0;
+            const useless = max && !hurt;
+            return `<div class="border rounded-xl p-2 text-center bg-white">
+                <div class="text-3xl">${f.emoji}</div>
+                <div class="text-sm font-semibold">${f.name}</div>
+                <div class="text-[11px] text-slate-500">成長 +${f.exp}・體力 +${f.hp}<br>背包 ${n}</div>
+                ${!care ? '' : `
+                    <button data-act="buy" data-food="${k}" ${locked || availablePoints(s) < f.cost ? 'disabled' : ''} class="mt-1 w-full text-xs py-1.5 rounded bg-amber-500 text-white font-bold disabled:bg-slate-300">兌換（${f.cost} 分）</button>
+                    <button data-act="feed" data-food="${k}" ${locked || !n || useless ? 'disabled' : ''} class="mt-1 w-full text-xs py-1.5 rounded bg-secondary text-white font-bold disabled:bg-slate-300">${locked ? '🔒 還不能吃' : lv === 0 ? '注入能量' : '餵食'}</button>`}
+            </div>`;
+        }).join('');
+
+        // 能力表：只公開下一階段的目標
+        const row = (L, got) => `<li class="flex gap-2 items-start py-1 ${got ? '' : 'text-slate-500'}">
+            <span class="font-bold w-12 shrink-0">${got ? '✅' : '🌱'}${L}</span>
+            <span><b>${sp.skills[L - 1]}</b>${PERKS[L] ? `<span class="block text-[11px]">${PERKS[L]}</span>` : ''}</span></li>`;
+        const skills = `${max ? '<p class="text-sm font-bold text-amber-600">🏆 所有能力都學會了！</p>'
+            : `<ul class="text-sm bg-indigo-50 rounded-lg px-2">${row(lv + 1, false)}</ul>`}
+            ${lv ? `<details class="text-sm mt-1"><summary class="cursor-pointer text-slate-500">已學會的能力（${lv}）</summary>
+                <ul class="divide-y divide-slate-100">${sp.skills.slice(0, lv).map((_, i) => row(i + 1, true)).join('')}</ul></details>` : ''}`;
+
+        body.innerHTML = `
+            ${wallet}${tabs}${portrait}
+            ${lv ? `<div class="grid grid-cols-3 gap-2 text-center text-xs">${[['⚔️ 力量', stats.power], ['✨ 魔力', stats.magic], ['💨 敏捷', stats.agi]].map(([n, v]) => `<div class="bg-slate-50 rounded-lg p-2">${n}<div class="font-black text-base">${v}</div></div>`).join('')}</div>` : ''}
+            ${daily}
+            <div><h4 class="font-bold text-slate-700 mb-2 text-sm">🛒 食物商店與背包（餵給目前選擇的寵物）</h4><div class="grid grid-cols-2 sm:grid-cols-4 gap-2">${foods}</div></div>
+            ${arenaPanel(s, pet, care)}
+            <div><h4 class="font-bold text-slate-700 mb-1 text-sm">📖 下一個成長目標</h4>${skills}</div>`;
+    }
+
+    // 決鬥場：所有關卡都能挑戰，太難的會先提醒
+    function isRisky(pet, stage) {
+        return petLevel(pet) < STAGES[stage].lv || petHp(pet) < petStats(pet).hp * .65;
+    }
+    function arenaPanel(s, pet, care) {
+        const title = '<h4 class="font-bold text-slate-700 mb-2 text-sm">⚔️ 決鬥場';
+        if (petLevel(pet) === 0) return `<div>${title}</h4><p class="text-sm text-slate-500">蛋孵化後才能參加比賽</p></div>`;
+        const left = battlesLeft(s);
+        const won = s.won || [];
+        const list = STAGES.map((st, i) => {
+            const poor = availablePoints(s) < st.fee;
+            const hard = petLevel(pet) < st.lv;
+            return `<div class="border rounded-xl p-2">
+                <div class="flex items-center gap-2">
+                    <span class="text-2xl">${st.icon}</span>
+                    <div class="flex-grow"><div class="text-sm font-bold">第 ${i + 1} 關　${st.name} ${won.includes(i) ? '✅' : ''}${hard ? ' <span class="text-[11px] text-danger">⚠️ 高難度</span>' : ''}</div>
+                        <div class="text-[11px] text-slate-500">建議 Lv.${st.lv}・報名 ${st.fee} 分・勝利獎勵 ${st.reward} 分</div></div>
+                    ${care ? `<button data-act="challenge" data-stage="${i}" ${left <= 0 || poor ? 'disabled' : ''} class="text-xs px-3 py-2 rounded-lg bg-danger text-white font-bold disabled:bg-slate-300">${poor ? '分數不足' : '挑戰'}</button>` : ''}
+                </div>
+                ${petView.confirmStage === i ? `<div class="mt-2 bg-red-50 border border-red-300 rounded-lg p-2 text-sm">
+                    <p class="font-bold text-danger">⚠️ 危險提醒</p>
+                    <p>${escapeHtml(petTitle(pet))}（Lv.${petLevel(pet)}，體力 ${petHp(pet)}）挑戰這一關很吃力，體力歸零就會死亡。你的回合可以隨時逃跑。</p>
+                    <div class="flex gap-2 mt-2">
+                        <button data-act="cancel" class="flex-1 py-2 rounded-lg border border-slate-300 bg-white">再想想</button>
+                        <button data-act="start" data-stage="${i}" class="flex-1 py-2 rounded-lg bg-danger text-white font-bold">仍要挑戰</button>
+                    </div></div>` : ''}
+            </div>`;
+        }).join('');
+        return `<div>${title} <span class="font-normal text-slate-500">今天還能比 ${Math.max(0, left)} 次</span></h4>
+            <div class="space-y-2">${list}</div>
+            <p class="text-[11px] text-danger mt-1">比賽會受傷，體力歸零寵物會死亡。</p></div>`;
+    }
+
+    function handlePetClick(e) {
+        const egg = e.target.closest('[data-egg]');
+        if (egg) {
+            chosenEgg = egg.dataset.egg;
+            document.querySelectorAll('.egg-btn').forEach(b => {
+                const on = b.dataset.egg === chosenEgg;
+                b.classList.toggle('border-primary', on); b.classList.toggle('bg-indigo-50', on); b.classList.toggle('border-slate-200', !on);
+            });
+            return;
+        }
+        if (!petView) return;
+        const tab = e.target.closest('[data-tab]');
+        if (tab) {
+            petView.confirmStage = null;
+            petView.adopting = tab.dataset.tab === 'new';
+            if (!petView.adopting) petView.petId = tab.dataset.tab;
+            renderPetModal();
+            return;
+        }
+        const btn = e.target.closest('[data-act]');
+        if (!btn || btn.disabled) return;
+        const act = btn.dataset.act, food = btn.dataset.food;
+        if (act === 'back') { petView.battleId = null; stopBattleAnimation(); petSignature = ''; renderPetModal(); return; }
+        if (act === 'cancel') { petView.confirmStage = null; renderPetModal(); return; }
+        if (!canCare(petView.studentId)) return;
+        const base = { classId: petView.classId, studentId: petView.studentId };
+        const find = () => findStudent(state, base.classId, base.studentId);
+        const before = find();
+        if (!before) return;
+        const pet = currentPet(before);
+        const target = { ...base, petId: pet?.id };
+        const lvBefore = pet ? petLevel(pet) : 0;
+
+        if (act === 'adopt') {
+            const petId = generateId();
+            const name = document.getElementById('petNameInput').value.trim();
+            petView.petId = petId; petView.adopting = false;
+            commit('adopt', { ...base, petId, species: chosenEgg, name, ts: Date.now() });
+            return;
+        }
+        if (!pet) return;
+        petView.petId = pet.id;
+        if (act === 'buy') {
+            if (commit('buy', { ...target, food })) showToast(`兌換了 ${FOODS[food].name}`, 'success');
+        } else if (act === 'feed') {
+            commit('feed', { ...target, food });
+        } else if (act === 'icon') {
+            commit('setIcon', { ...base, petId: before.iconPet === pet.id ? null : pet.id });
+        } else if (act === 'pat') {
+            if (commit('pat', { ...target, day: todayKey() })) showToast('寵物很開心！成長 +1', 'success');
+        } else if (act === 'forage') {
+            const r = Math.random();
+            const found = r < .55 ? 'berry' : r < .85 ? 'apple' : 'meal';
+            if (commit('forage', { ...target, day: todayKey(), food: found })) showToast(`覓食找到了 ${FOODS[found].emoji} ${FOODS[found].name}！`, 'success');
+        } else if (act === 'rename') {
+            const name = prompt('幫寵物取個新名字（最多 12 字）', pet.name || '');
+            if (name !== null) commit('renamePet', { ...target, name: name.trim().slice(0, 12) });
+        } else if (act === 'challenge' || act === 'start') {
+            const stage = Number(btn.dataset.stage);
+            if (act === 'challenge' && isRisky(pet, stage)) { petView.confirmStage = stage; renderPetModal(); return; }
+            petView.confirmStage = null;
+            stopBattleAnimation();
+            commit('startBattle', { ...target, battleId: generateId(), stage,
+                seed: Math.floor(Math.random() * 4294967296), day: todayKey() });
+            document.getElementById('petBody').scrollTop = 0;
+            return;
+        } else if (act === 'move') {
+            const b = before.battle;
+            const move = btn.dataset.move === 'flee' ? 'flee' : Number(btn.dataset.move);
+            petView.battleId = b.id;
+            commit('battleMove', { ...base, battleId: b.id, turn: b.turn, move });
+            return;
+        }
+        const after = (find()?.pets || []).find(p => p.id === pet.id);
+        const lvAfter = after ? petLevel(after) : 0;
+        if (lvAfter > lvBefore) {
+            const sp = SPECIES[after.species];
+            showToast(lvBefore === 0 ? `🎉 蛋孵化了！${sp.name}誕生！` : `🎉 升到 Lv.${lvAfter}！學會「${sp.skills[lvAfter - 1]}」`, 'success');
+        }
+    }
+
+    // =====================================================
+    // 決鬥系統（回合制：學生選招式 → 對手反擊）
+    // =====================================================
+    // 各屬性的戰鬥技能；lv 為解鎖等級，cd 為使用後需等待的回合數
+    const BATTLE_SKILLS = {
+        fire: [
+            { lv: 1, icon: '🐾', cd: 1, mult: 1.5, desc: '利爪強攻' },
+            { lv: 3, icon: '🔥', cd: 3, mult: 1.4, magic: true, burn: 3, desc: '命中後燃燒，連續扣血 3 回合' },
+            { lv: 6, icon: '🦅', cd: 3, mult: 1.7, boost: 3, desc: '攻擊力提升 3 回合' },
+            { lv: 9, icon: '☀️', cd: 5, mult: 2.8, magic: true, desc: '超強火焰必殺技' }
+        ],
+        water: [
+            { lv: 1, icon: '💧', cd: 2, mult: 1.3, heal: .08, desc: '攻擊並恢復少量體力' },
+            { lv: 3, icon: '💦', cd: 3, mult: 1.5, magic: true, weaken: 3, desc: '命中後對手攻擊力下降 3 回合' },
+            { lv: 6, icon: '🌊', cd: 3, mult: 1.5, shield: true, desc: '攻擊並擋下大部分反擊' },
+            { lv: 9, icon: '🌈', cd: 5, mult: 2.2, magic: true, heal: .3, desc: '大招並大幅恢復' }
+        ],
+        leaf: [
+            { lv: 1, icon: '🍃', cd: 2, mult: 1.35, drain: .5, desc: '吸收傷害的一半' },
+            { lv: 3, icon: '🌰', cd: 3, mult: 1.3, magic: true, burn: 3, desc: '命中後寄生，連續扣血 3 回合' },
+            { lv: 6, icon: '🍂', cd: 3, mult: 1.7, evade: true, desc: '攻擊並高機率閃避反擊' },
+            { lv: 9, icon: '🌸', cd: 5, mult: 2.4, magic: true, drain: .6, desc: '大招並吸收體力' }
+        ],
+        thunder: [
+            { lv: 1, icon: '⚡', cd: 1, mult: 1.35, crit: .45, desc: '很容易爆擊' },
+            { lv: 3, icon: '🔌', cd: 3, mult: 1.35, magic: true, stun: .6, desc: '有機會讓對手麻痺' },
+            { lv: 6, icon: '💨', cd: 3, mult: 1.0, hits: 2, desc: '連續攻擊兩次' },
+            { lv: 9, icon: '🌩️', cd: 5, mult: 2.6, magic: true, stun: .5, desc: '雷霆必殺技' }
+        ]
+    };
+    const FOE_MOVES = [['草束揮打', '🌾'], ['巨石重拳', '✊'], ['雷射光束', '🔴'], ['暗影爪擊', '🌑'], ['王者衝擊', '💥']];
+    const DAMAGE_RATE = .28;
+    const BASIC_ATTACK = .6;    // 普通攻擊威力（技能倍率另計）
+
+    function skillName(pet, skill) { return SPECIES[pet.species].skills[skill.lv - 1]; }
+    function foeStats(stage) {
+        const lv = STAGES[stage].lv;
+        return { hp: Math.round(16 + lv * 13.5), power: 3.4 + lv * 6.8, agi: 5 + lv * 6 };
+    }
+    function foeMaxHit(stage) { return Math.round(foeStats(stage).power * DAMAGE_RATE * 1.3); }
+
+    // 這一招本回合可能打出的最高傷害（含爆擊）；實際傷害每次浮動
+    function moveMaxDamage(b, pet, skill) {
+        const me = petStats(pet);
+        const atk = (skill?.magic ? me.magic : me.power) * (b.boost > 0 ? 1.3 : 1);
+        return Math.round(Math.max(1, Math.round(atk * (skill?.mult || BASIC_ATTACK) * DAMAGE_RATE * 1.25)) * 1.5);
+    }
+
+    function burnDamage(pet) { return Math.max(2, Math.round(petStats(pet).magic * DAMAGE_RATE * .6)); }
+
+    function newBattle(pet, id, stage, seed) {
+        const foe = foeStats(stage);
+        return { id, petId: pet.id, stage, seed, turn: 0, myHp: petHp(pet), startHp: petHp(pet),
+                 foeHp: foe.hp, cd: {}, burn: 0, boost: 0, weaken: 0, over: null, events: [] };
+    }
+
+    // 執行一個回合。move: -1 普通攻擊、0~3 技能、'flee' 逃跑。亂數由 seed + 回合決定
+    function battleRound(b, pet, move) {
+        const rnd = seededRandom(b.seed + b.turn * 7919);
+        const me = petStats(pet), foe = foeStats(b.stage), foeName = STAGES[b.stage].name;
+        const name = petTitle(pet);
+        const events = [];
+        const push = (who, fx, text, extra) => events.push({ who, fx, text, myHp: b.myHp, foeHp: b.foeHp, burn: b.burn, weaken: b.weaken, boost: b.boost, ...extra });
+        const roll = base => Math.max(1, Math.round(base * DAMAGE_RATE * (.75 + rnd() * .5)));
+        b.turn++;
+
+        if (move === 'flee') {
+            b.over = 'flee';
+            push('me', '🏃', `${name} 逃跑了！`);
+            b.events = events;
+            return true;
+        }
+        const skill = move === -1 ? null : BATTLE_SKILLS[pet.species][move];
+        if (move !== -1 && (!skill || petLevel(pet) < skill.lv || (b.cd[move] || 0) > 0)) return false;
+        Object.keys(b.cd).forEach(k => { if (b.cd[k] > 0) b.cd[k]--; });
+        if (skill) b.cd[move] = skill.cd;
+
+        const label = skill ? `「${skillName(pet, skill)}」` : '普通攻擊';
+        const fx = skill ? skill.icon : '💫';
+        const atk = (skill?.magic ? me.magic : me.power) * (b.boost > 0 ? 1.3 : 1);
+        if (b.boost > 0) b.boost--;
+        const dodgeFoe = Math.min(.25, Math.max(.03, .08 + (foe.agi - me.agi) / 200));
+        let landed = false;
+        for (let i = 0; i < (skill?.hits || 1) && b.foeHp > 0; i++) {
+            if (rnd() < dodgeFoe) { push('me', fx, `${name} 使出${label}，被閃開了`, { miss: true }); continue; }
+            landed = true;
+            const crit = rnd() < (skill?.crit || .1);
+            const dmg = Math.round(roll(atk * (skill?.mult || BASIC_ATTACK)) * (crit ? 1.5 : 1));
+            b.foeHp = Math.max(0, b.foeHp - dmg);
+            // 恢復量最多回到開賽時的體力，避免靠比賽免費補血
+            const gain = Math.min(b.startHp - b.myHp, Math.round(dmg * (skill?.drain || 0) + me.hp * (skill?.heal || 0)));
+            b.myHp += Math.max(0, gain);
+            push('me', fx, `${name} 使出${label}${crit ? '（爆擊！）' : ''}，造成 ${dmg} 傷害${gain > 0 ? `，恢復 ${gain}` : ''}`, { dmg, heal: gain > 0 ? gain : 0 });
+        }
+        if (skill?.burn && landed) b.burn = skill.burn;
+        if (skill?.boost) b.boost = skill.boost;
+        if (skill?.weaken && landed) b.weaken = skill.weaken;
+        if (b.burn > 0 && b.foeHp > 0) {
+            const dmg = burnDamage(pet);
+            b.foeHp = Math.max(0, b.foeHp - dmg); b.burn--;
+            push('me', pet.species === 'leaf' ? '🌱' : '🔥', `${foeName}受到持續傷害 ${dmg}${b.burn ? `（還剩 ${b.burn} 回合）` : '（效果結束）'}`, { dmg });
+        }
+
+        if (b.foeHp > 0) {
+            const [foeMove, foeFx] = FOE_MOVES[b.stage];
+            const dodge = skill?.evade ? .75 : Math.min(.3, Math.max(.05, .1 + (me.agi - foe.agi) / 150));
+            if (skill?.stun && landed && rnd() < skill.stun) push('foe', '💫', `${foeName}麻痺了，無法行動`, { miss: true });
+            else if (rnd() < dodge) push('foe', foeFx, `${name} 閃過了${foeMove}`, { miss: true });
+            else {
+                let dmg = Math.max(1, Math.round(foe.power * DAMAGE_RATE * (.7 + rnd() * .6)));
+                if (b.weaken > 0) dmg = Math.max(1, Math.round(dmg * .6));
+                if (skill?.shield) dmg = Math.max(1, Math.round(dmg * .3));
+                dmg = Math.min(dmg, b.myHp);
+                b.myHp -= dmg;
+                push('foe', foeFx, `${foeName}使出${foeMove}，${name} 受到 ${dmg} 傷害`, { dmg });
+            }
+            if (b.weaken > 0) b.weaken--;
+        }
+
+        if (b.myHp <= 0) b.over = 'dead';
+        else if (b.foeHp <= 0) b.over = 'win';
+        else if (b.turn >= BATTLE_ROUNDS) {
+            b.over = b.foeHp / foe.hp < b.myHp / b.startHp ? 'win' : 'lose';
+        }
+        b.events = events;
+        return true;
+    }
+
+    function foeSVG(stage, size) {
+        const eyes = (x1, x2, y, c = '#1e293b') => `<circle cx="${x1}" cy="${y}" r="5" fill="${c}"/><circle cx="${x2}" cy="${y}" r="5" fill="${c}"/>`;
+        const art = [
+            `<path d="M57 60h6v52h-6zM22 66h76v7H22z" fill="#92400e"/><path d="M40 60h40l8 36H32z" fill="#eab308" stroke="#a16207" stroke-width="2"/><circle cx="60" cy="42" r="21" fill="#fde68a" stroke="#a16207" stroke-width="2"/><path d="M30 27h60M43 27l6-17h22l6 17z" fill="#b45309" stroke="#78350f" stroke-width="3"/>${eyes(52, 68, 40)}<path d="M50 52l5-3 5 3 5-3 5 3" fill="none" stroke="#1e293b" stroke-width="2"/>`,
+            `<path d="M34 42l12-22h30l14 22-6 18H40z" fill="#a8a29e" stroke="#57534e" stroke-width="3"/><path d="M28 60h64l8 36-14 14H34L20 96z" fill="#78716c" stroke="#44403c" stroke-width="3"/><path d="M6 62l20-6 6 30-18 14L4 86zM114 62l-20-6-6 30 18 14 10-14z" fill="#a8a29e" stroke="#57534e" stroke-width="3"/>${eyes(50, 72, 42, '#f97316')}<path d="M52 68l10 14-8 8 12 14" fill="none" stroke="#44403c" stroke-width="3"/>`,
+            `<path d="M60 22V8" stroke="#475569" stroke-width="4"/><circle cx="60" cy="8" r="6" fill="#ef4444"/><rect x="32" y="22" width="56" height="38" rx="8" fill="#94a3b8" stroke="#334155" stroke-width="3"/><rect x="40" y="33" width="40" height="13" rx="6" fill="#0f172a"/>${eyes(50, 70, 39, '#22d3ee')}<rect x="28" y="64" width="64" height="38" rx="6" fill="#64748b" stroke="#334155" stroke-width="3"/><circle cx="60" cy="82" r="10" fill="#22d3ee"/><path d="M28 70L10 94M92 70l18 24M44 102v14M76 102v14" stroke="#334155" stroke-width="9" stroke-linecap="round"/>`,
+            `<path d="M22 108Q8 70 30 48L24 14l22 22q14-5 28 0L96 14l-6 34q22 22 8 60l-12-12-12 14-14-12-14 12-12-14z" fill="#4c1d95" stroke="#2e1065" stroke-width="3"/>${eyes(46, 74, 58, '#facc15')}<path d="M44 76l8 8 8-8 8 8 8-8" fill="none" stroke="#fff" stroke-width="3"/>`,
+            `<path d="M28 52L6 110h108L92 52z" fill="#b91c1c" stroke="#7f1d1d" stroke-width="3"/><ellipse cx="60" cy="68" rx="30" ry="40" fill="#1f2937" stroke="#000" stroke-width="3"/><path d="M34 38L28 8l17 14L60 4l15 18 17-14-6 30z" fill="#fbbf24" stroke="#b45309" stroke-width="3"/>${eyes(49, 71, 56, '#f87171')}<path d="M44 46l12 6M76 46l-12 6" stroke="#f87171" stroke-width="3"/><path d="M48 76q12 9 24 0" fill="none" stroke="#fff" stroke-width="3"/><circle cx="60" cy="94" r="8" fill="#a855f7" stroke="#fbbf24" stroke-width="3"/>`
+        ][stage];
+        return `<svg viewBox="0 0 120 120" width="${size}" height="${size}" aria-label="${STAGES[stage].name}"><ellipse cx="60" cy="114" rx="38" ry="5" fill="#0002"/>${art}</svg>`;
+    }
+
+    // ---------- 戰鬥畫面 ----------
+    let battleShown = null;    // { id, turn } 目前畫面已播到的回合
+    let battleTimers = [];
+
+    function stopBattleAnimation() { battleTimers.forEach(clearTimeout); battleTimers = []; battleShown = null; }
+
+    function renderBattle(s, care) {
+        const b = s.battle;
+        const body = document.getElementById('petBody');
+        const pet = s.pets.find(p => p.id === b.petId);
+        if (battleShown && battleShown.id === b.id && battleShown.turn === b.turn && body.querySelector('#arena')) return;
+        const animate = battleShown && battleShown.id === b.id && b.turn > battleShown.turn && body.querySelector('#arena');
+        battleTimers.forEach(clearTimeout); battleTimers = [];
+        const st = STAGES[b.stage];
+        if (!animate) {
+            const side = (id, title, art) => `<div class="w-1/2 flex flex-col items-center">
+                <div class="text-xs font-bold truncate max-w-full">${title}</div>
+                <div class="w-full h-3 bg-white rounded-full overflow-hidden border"><div id="${id}Bar" class="h-full bg-red-500 transition-all duration-500"></div></div>
+                <div id="${id}Hp" class="text-[11px] text-slate-600"></div>
+                <div id="${id}Status" class="flex flex-wrap justify-center gap-1 min-h-[1.25rem]"></div>
+                <div id="${id}Sprite" class="relative">${art}</div></div>`;
+            body.innerHTML = `
+                <div class="flex justify-between text-sm font-bold"><span>第 ${b.stage + 1} 關　${st.name}</span><span id="roundText"></span></div>
+                <div id="arena" class="relative rounded-2xl p-3 flex gap-2 overflow-hidden" style="background:linear-gradient(#bae6fd 0 62%,#bbf7d0 62% 100%)">
+                    ${side('me', `${escapeHtml(petTitle(pet))} Lv.${petLevel(pet)}`, petSVG({ ...pet, dead: false }, 120))}
+                    ${side('foe', `${st.name} Lv.${st.lv}`, foeSVG(b.stage, 120))}
+                </div>
+                <div id="battleMsg" class="text-sm text-center font-semibold bg-slate-100 rounded-lg p-2 min-h-[2.75rem]">選擇你的招式！</div>
+                <div id="battleControls" class="space-y-2"></div>`;
+        }
+        const maxMe = petStats(pet).hp, maxFoe = foeStats(b.stage).hp;
+        const setHp = (myHp, foeHp) => [['me', myHp, maxMe], ['foe', foeHp, maxFoe]].forEach(([k, v, m]) => {
+            document.getElementById(k + 'Bar').style.width = (v / m * 100) + '%';
+            document.getElementById(k + 'Hp').textContent = `體力 ${v} / ${m}`;
+        });
+        const setStatus = v => {
+            const tag = text => `<span class="text-[11px] font-bold bg-white border border-orange-300 text-orange-700 rounded-full px-2">${text}</span>`;
+            document.getElementById('foeStatus').innerHTML =
+                (v.burn > 0 ? tag(`${pet.species === 'leaf' ? '🌱 寄生' : '🔥 燃燒'} 剩 ${v.burn} 回合`) : '') +
+                (v.weaken > 0 ? tag(`🔻 攻擊下降 剩 ${v.weaken} 回合`) : '');
+            document.getElementById('meStatus').innerHTML = v.boost > 0 ? tag(`🔺 攻擊提升 剩 ${v.boost} 回合`) : '';
+        };
+        // 本回合的每一行都保留，不會被下一個動作蓋掉
+        const showLog = lines => {
+            if (lines.length) document.getElementById('battleMsg').innerHTML = lines.map(ev => `<div>${escapeHtml(ev.text)}</div>`).join('');
+        };
+        const finish = () => {
+            setHp(b.myHp, b.foeHp);
+            setStatus(b);
+            showLog(b.events);
+            document.getElementById('roundText').textContent = b.over ? '比賽結束' : `回合 ${b.turn + 1} / ${BATTLE_ROUNDS}`;
+            showBattleControls(s, pet, b, care);
+        };
+        battleShown = { id: b.id, turn: b.turn };
+        if (!animate) { finish(); return; }
+
+        document.getElementById('battleControls').innerHTML = '<p class="text-center text-slate-400 text-sm py-3">戰鬥中…</p>';
+        b.events.forEach((ev, i) => battleTimers.push(setTimeout(() => {
+            if (!document.getElementById('arena')) return;
+            const from = document.getElementById(ev.who + 'Sprite');
+            const to = document.getElementById((ev.who === 'me' ? 'foe' : 'me') + 'Sprite');
+            showLog(b.events.slice(0, i + 1));
+            from.classList.remove('lunge-me', 'lunge-foe'); void from.offsetWidth;
+            from.classList.add('lunge-' + ev.who);
+            const float = (host, text, cls) => {
+                const el = document.createElement('div');
+                el.className = 'battle-float ' + cls;
+                el.textContent = text;
+                host.appendChild(el);
+                battleTimers.push(setTimeout(() => el.remove(), 900));
+            };
+            float(to, ev.miss ? `${ev.fx} 沒打中` : ev.dmg ? `${ev.fx} -${ev.dmg}` : ev.fx, ev.who === 'me' ? 'text-orange-600' : 'text-red-600');
+            if (ev.heal) float(from, `+${ev.heal}`, 'text-emerald-600');
+            if (ev.dmg) { to.classList.remove('shake'); void to.offsetWidth; to.classList.add('shake'); }
+            setHp(ev.myHp, ev.foeHp);
+            setStatus(ev);
+        }, i * 900)));
+        battleTimers.push(setTimeout(() => { if (document.getElementById('arena')) finish(); }, b.events.length * 900));
+    }
+
+    function showBattleControls(s, pet, b, care) {
+        const box = document.getElementById('battleControls');
+        const st = STAGES[b.stage];
+        if (b.over) {
+            const text = { win: `🏆 勝利！獲得 ${st.reward} 分`, lose: '😢 時間到，落敗了', flee: '🏃 成功逃跑，保住了性命', dead: `👼 ${escapeHtml(petTitle(pet))} 體力歸零，離開了…` }[b.over];
+            box.innerHTML = `<p class="text-center text-lg font-black ${b.over === 'win' ? 'text-secondary' : 'text-danger'}">${text}</p>
+                <button data-act="back" class="w-full py-2 bg-primary text-white rounded-lg font-bold">回到寵物${b.over === 'dead' ? '' : '（可餵食恢復體力）'}</button>`;
+            if (b.over === 'dead') document.getElementById('meSprite').firstElementChild.style.filter = 'grayscale(1)';
+            return;
+        }
+        if (!care) { box.innerHTML = '<p class="text-center text-slate-500 text-sm">比賽進行中</p>'; return; }
+        const skills = BATTLE_SKILLS[pet.species].filter(k => petLevel(pet) >= k.lv);
+        const maxText = k => `最高傷害 ${moveMaxDamage(b, pet, k)}${k?.hits ? ` ×${k.hits}` : ''}`;
+        const button = (move, icon, title, desc, disabled, max) => `<button data-act="move" data-move="${move}" ${disabled ? 'disabled' : ''}
+            class="border-2 border-indigo-200 bg-indigo-50 rounded-xl p-2 text-left disabled:opacity-40">
+            <div class="text-sm font-bold">${icon} ${title}</div><div class="text-xs font-bold text-orange-600">${max}</div><div class="text-[11px] text-slate-500">${desc}</div></button>`;
+        box.innerHTML = `
+            ${b.myHp <= foeMaxHit(b.stage) ? '<p class="text-center text-sm font-bold text-white bg-danger rounded-lg py-1">⚠️ 下一擊可能讓寵物死亡！建議逃跑</p>' : ''}
+            <p class="text-[11px] text-center text-slate-500">實際傷害每次不同，爆擊時才可能打出最高值。${st.name}一次最多打 ${foeMaxHit(b.stage)}。</p>
+            <div class="grid grid-cols-2 gap-2">
+                ${button(-1, '👊', '普通攻擊', '隨時可用', false, maxText(null))}
+                ${skills.map((k, i) => button(i, k.icon, skillName(pet, k), b.cd[i] > 0 ? `冷卻中，再 ${b.cd[i]} 回合` : k.desc, b.cd[i] > 0, maxText(k))).join('')}
+            </div>
+            <button data-act="move" data-move="flee" class="w-full py-2 rounded-lg border-2 border-slate-300 font-bold text-slate-600">🏃 逃跑（不再受傷，報名費不退）</button>`;
+    }
+
+    // =====================================================
+    // 初始化
+    // =====================================================
+    function initApp() {
+        loadLocalCache();
+        setupEventListeners();
+        populateAvatarSelection();
+        renderLoginClassSelect();
+        renderPointShortcuts();
+        document.body.classList.add('overflow-hidden');
+        document.getElementById('overlaySyncHint').classList.remove('hidden');
+        startFirebaseSync();
+        window.addEventListener('online', () => flush());
+    }
+
+    // =====================================================
+    // 工具函式
+    // =====================================================
+    function generateId() {
+        return Date.now().toString(36) + Math.random().toString(36).substring(2);
+    }
+    function getColorForString(str) {
+        let hash = 0;
+        for (let i = 0; i < str.length; i++) hash = str.charCodeAt(i) + ((hash << 5) - hash);
+        return colors[Math.abs(hash) % colors.length];
+    }
+    function getCurrentClass() {
+        return state.classes.find(c => c.id === state.currentClassId) || null;
+    }
+    function formatDateTime(ts) {
+        const d = new Date(ts);
+        const pad = n => String(n).padStart(2, '0');
+        return {
+            date: `${d.getFullYear()}/${pad(d.getMonth()+1)}/${pad(d.getDate())}`,
+            time: `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+        };
+    }
+
+    // =====================================================
+    // UI 更新：角色切換
+    // =====================================================
+    function updateUIBasedOnRole() {
+        const overlay    = document.getElementById('studentLoginOverlay');
+        const mainContent = document.getElementById('mainContent');
+        const roleIndicator = document.getElementById('roleIndicator');
+        const authToggleBtn = document.getElementById('authToggleBtn');
+        const logoutBtn  = document.getElementById('logoutBtn');
+
+        overlay.style.opacity = '0';
+        setTimeout(() => {
+            overlay.style.display = 'none';
+            mainContent.style.display = 'flex';
+            document.body.classList.remove('overflow-hidden');
+        }, 500);
+
+        if (state.isTeacher) {
+            document.querySelectorAll('.teacher-only').forEach(el => el.classList.remove('hidden'));
+            document.querySelectorAll('.student-only').forEach(el => el.classList.add('hidden'));
+            roleIndicator.innerHTML = '<i class="fa-solid fa-chalkboard-user"></i> 教師視角';
+            roleIndicator.className = 'bg-red-500/20 text-red-100 px-3 py-1 rounded-full text-sm font-medium flex items-center gap-2 border border-red-500/30';
+            authToggleBtn.classList.add('hidden');
+            logoutBtn.classList.remove('hidden');
+            renderClassSelect();
+        } else {
+            document.querySelectorAll('.teacher-only').forEach(el => el.classList.add('hidden'));
+            document.querySelectorAll('.student-only').forEach(el => el.classList.remove('hidden'));
+            roleIndicator.innerHTML = '<i class="fa-solid fa-user-graduate"></i> 學生視角';
+            roleIndicator.className = 'bg-white/20 px-3 py-1 rounded-full text-sm font-medium flex items-center gap-2';
+            authToggleBtn.classList.remove('hidden');
+            logoutBtn.classList.remove('hidden');
+            updateClassHeader();
+        }
+
+        renderStudents();
+        renderStats();
+    }
+
+    function renderLoginClassSelect() {
+        const select = document.getElementById('loginClassSelect');
+        const prev = select.value;
+        select.innerHTML = '<option value="" disabled selected>請選擇您的班級...</option>';
+        state.classes.forEach(c => {
+            const opt = document.createElement('option');
+            opt.value = c.id; opt.textContent = c.name;
+            select.appendChild(opt);
+        });
+        if (prev && state.classes.some(c => c.id === prev)) select.value = prev;
+    }
+
+    function renderClassSelect() {
+        const select = document.getElementById('classSelect');
+        select.innerHTML = '';
+        if (state.classes.length === 0) {
+            select.innerHTML = '<option value="">無班級</option>';
+            select.disabled = true;
+            document.getElementById('currentClassNameDisplay').textContent = '無選擇班級';
+            return;
+        }
+        select.disabled = false;
+        state.classes.forEach(c => {
+            const opt = document.createElement('option');
+            opt.value = c.id; opt.textContent = c.name;
+            if (c.id === state.currentClassId) opt.selected = true;
+            select.appendChild(opt);
+        });
+        updateClassHeader();
+    }
+
+    function updateClassHeader() {
+        const cur = getCurrentClass();
+        const name = cur ? cur.name : '無選擇班級';
+        document.getElementById('currentClassNameDisplay').textContent = name;
+        document.getElementById('studentClassDisplay').textContent = name;
+    }
+
+    function renderStats() {
+        const cur = getCurrentClass();
+        const students = cur ? (cur.students || []) : [];
+        document.getElementById('statCount').textContent = students.length;
+        if (students.length === 0) {
+            document.getElementById('statAvg').textContent = '0';
+            document.getElementById('statMax').textContent = '0';
+            document.getElementById('statMin').textContent = '0';
+            return;
+        }
+        const scores = students.map(s => s.score);
+        const avg = (scores.reduce((a,b) => a+b, 0) / scores.length);
+        document.getElementById('statAvg').textContent = avg.toFixed(1);
+        document.getElementById('statMax').textContent = Math.max(...scores);
+        document.getElementById('statMin').textContent = Math.min(...scores);
+    }
+
+    // =====================================================
+    // 學生卡片渲染
+    // =====================================================
+    function getSortedStudents(students) {
+        const arr = [...students];
+        switch (state.sortBy) {
+            case 'score_desc': return arr.sort((a, b) => b.score - a.score);
+            case 'score_asc':  return arr.sort((a, b) => a.score - b.score);
+            case 'name':       return arr.sort((a, b) => a.name.localeCompare(b.name, 'zh-TW'));
+            default:           return arr;
+        }
+    }
+
+    function renderStudents() {
+        const grid = document.getElementById('studentsGrid');
+        const emptyState = document.getElementById('emptyState');
+        const countDisplay = document.getElementById('studentCountDisplay');
+        const cur = getCurrentClass();
+        grid.innerHTML = '';
+        if (!cur || !cur.students || cur.students.length === 0) {
+            grid.classList.add('hidden');
+            emptyState.classList.remove('hidden');
+            emptyState.style.display = 'flex';
+            countDisplay.textContent = '0';
+            return;
+        }
+        grid.classList.remove('hidden');
+        emptyState.classList.add('hidden');
+        emptyState.style.display = 'none';
+        countDisplay.textContent = cur.students.length;
+
+        const sorted = getSortedStudents(cur.students);
+        const rankColors = ['bg-amber-400 text-white', 'bg-slate-300 text-slate-700', 'bg-amber-700 text-white'];
+        const showRank = state.sortBy === 'score_desc';
+
+        sorted.forEach((student, idx) => {
+            const bgColor = getColorForString(student.id);
+            const scoreColor = student.score < 0 ? 'text-danger' : (student.score > 0 ? 'text-secondary' : 'text-slate-500');
+            const isMe = (!state.isTeacher && state.loggedInStudentId === student.id);
+            const borderClass = isMe ? 'border-primary shadow-md border-2' : 'border-slate-200';
+
+            const card = document.createElement('div');
+            card.className = `student-card bg-white rounded-xl ${borderClass} overflow-hidden relative flex flex-col items-center p-4 ${state.isTeacher ? 'cursor-pointer hover:border-primary border' : ''}`;
+            card.dataset.id = student.id;
+
+            let actionButtons = '';
+            if (state.isTeacher) {
+                actionButtons = `
+                    <div class="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <button class="w-6 h-6 rounded-md bg-slate-100 text-slate-500 hover:text-primary hover:bg-indigo-50 flex items-center justify-center text-xs btn-edit" data-id="${student.id}"><i class="fa-solid fa-pen"></i></button>
+                        <button class="w-6 h-6 rounded-md bg-slate-100 text-slate-500 hover:text-danger hover:bg-red-50 flex items-center justify-center text-xs btn-delete" data-id="${student.id}"><i class="fa-solid fa-trash"></i></button>
+                    </div>`;
+            }
+            const meBadge = isMe ? `<div class="absolute top-2 left-2 bg-primary text-white text-[10px] px-2 py-0.5 rounded-full font-bold">我</div>` : '';
+            const rankBadge = (showRank && idx < 3) ? `<div class="rank-badge ${rankColors[idx]}">${idx+1}</div>` : '';
+
+            card.innerHTML = `
+                ${actionButtons}${meBadge}${rankBadge}
+                <div class="group w-full flex flex-col items-center mt-2">
+                    <div class="w-16 h-16 ${avatarPet(student) ? 'bg-amber-50' : bgColor} rounded-full flex items-center justify-center text-white text-2xl shadow-inner mb-3 relative">
+                        ${avatarPet(student) ? petSVG(avatarPet(student), 60) : `<i class="fa-solid ${student.avatar}"></i>`}
+                        ${state.isTeacher ? `<div class="absolute inset-0 bg-black/40 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"><i class="fa-solid fa-plus text-white"></i></div>` : ''}
+                    </div>
+                    <h3 class="font-bold text-slate-800 text-center truncate w-full px-2">${escapeHtml(student.name)}</h3>
+                    <div class="mt-2 bg-slate-100 rounded-full px-4 py-1 flex items-center gap-1">
+                        <span class="text-xs text-slate-500 font-medium">分數</span>
+                        <span class="font-black text-lg ${scoreColor} score-display" data-id="${student.id}">${student.score}</span>
+                    </div>
+                    ${(student.pets || []).some(p => !p.dead)
+                        ? `<div class="mt-2 h-10 flex items-center justify-center gap-1">${student.pets.filter(p => !p.dead).slice(0, 3).map(p => `<span class="flex flex-col items-center text-[10px] font-bold text-slate-600">${petSVG(p, 28)}Lv.${petLevel(p)}</span>`).join('')}</div>`
+                        : `<div class="mt-2 h-10 flex items-center text-xs text-slate-400">${(student.pets || []).length ? '👼 寵物已離開' : '尚未領養'}</div>`}
+                </div>`;
+
+            if (!state.isTeacher && (isMe || (student.pets || []).length)) {
+                card.classList.add('cursor-pointer');
+                card.addEventListener('click', () => openPetModal(student.id));
+            }
+            if (state.isTeacher) {
+                card.addEventListener('click', (e) => {
+                    if (e.target.closest('.btn-edit') || e.target.closest('.btn-delete')) return;
+                    openPointModal(student);
+                });
+                card.querySelector('.btn-edit')?.addEventListener('click', e => { e.stopPropagation(); openStudentModal(student); });
+                card.querySelector('.btn-delete')?.addEventListener('click', e => {
+                    e.stopPropagation();
+                    confirmAction('刪除學生', `確定要刪除「${student.name}」嗎？寵物也會一併刪除。`, () => deleteStudent(student.id));
+                });
+            }
+            grid.appendChild(card);
+        });
+    }
+
+    // =====================================================
+    // 事件監聽器
+    // =====================================================
+    function setupEventListeners() {
+        document.getElementById('studentLoginBtn').addEventListener('click', handleStudentLogin);
+        document.getElementById('loginStudentName').addEventListener('keypress', e => { if (e.key === 'Enter') handleStudentLogin(); });
+        document.getElementById('openTeacherLoginFromOverlay').addEventListener('click', () => { openModal('loginModal'); setTimeout(() => document.getElementById('pinInput').focus(), 100); });
+
+        document.getElementById('logoutBtn').addEventListener('click', () => {
+            state.isTeacher = false;
+            state.loggedInStudentId = null;
+            const overlay = document.getElementById('studentLoginOverlay');
+            const main    = document.getElementById('mainContent');
+            overlay.style.display = 'flex';
+            void overlay.offsetWidth;
+            overlay.style.opacity = '1';
+            main.style.display = 'none';
+            document.body.classList.add('overflow-hidden');
+            document.getElementById('loginStudentName').value = '';
+            document.getElementById('studentLoginError').classList.add('hidden');
+            showToast('已登出');
+        });
+
+        document.getElementById('authToggleBtn').addEventListener('click', () => { openModal('loginModal'); setTimeout(() => document.getElementById('pinInput').focus(), 100); });
+        document.getElementById('settingsBtn').addEventListener('click', openSettingsModal);
+        document.getElementById('loginSubmitBtn').addEventListener('click', handleTeacherLogin);
+        document.getElementById('pinInput').addEventListener('keypress', e => { if (e.key === 'Enter') handleTeacherLogin(); });
+
+        document.getElementById('classSelect').addEventListener('change', e => {
+            state.currentClassId = e.target.value;
+            localStorage.setItem(LOCAL_CLASS_KEY, state.currentClassId);
+            updateClassHeader();
+            renderStudents();
+            renderStats();
+        });
+
+        document.getElementById('editClassBtn').addEventListener('click', () => {
+            const cur = getCurrentClass();
+            if (cur) {
+                document.getElementById('classModalTitle').textContent = '編輯班級名稱';
+                document.getElementById('classNameInput').value = cur.name;
+                document.getElementById('editClassId').value = cur.id;
+                openModal('classModal');
+                setTimeout(() => document.getElementById('classNameInput').focus(), 100);
+            }
+        });
+
+        document.getElementById('addClassBtn').addEventListener('click', () => {
+            document.getElementById('classModalTitle').textContent = '建立新班級';
+            document.getElementById('classNameInput').value = '';
+            document.getElementById('editClassId').value = '';
+            openModal('classModal');
+            setTimeout(() => document.getElementById('classNameInput').focus(), 100);
+        });
+
+        document.getElementById('saveClassBtn').addEventListener('click', saveClass);
+        document.getElementById('classNameInput').addEventListener('keypress', e => { if (e.key === 'Enter') saveClass(); });
+
+        document.getElementById('deleteClassBtn').addEventListener('click', () => {
+            const cur = getCurrentClass();
+            if (cur) {
+                confirmAction('刪除班級', `確定要刪除「${cur.name}」？所有學生資料將被清除！`, () => {
+                    dailyBackup(snapshotOfState(), true);
+                    commit('deleteClass', { classId: cur.id });
+                    showToast('班級已刪除', 'success');
+                });
+            }
+        });
+
+        document.getElementById('sortSelect').addEventListener('change', e => { state.sortBy = e.target.value; renderStudents(); });
+        document.getElementById('addStudentBtn').addEventListener('click', () => openStudentModal());
+        document.getElementById('saveStudentBtn').addEventListener('click', saveStudent);
+        document.getElementById('studentNameInput').addEventListener('keypress', e => { if (e.key === 'Enter') saveStudent(); });
+
+        document.getElementById('resetPointsBtn').addEventListener('click', () => {
+            confirmAction('重置全班分數', '確定要將所有學生分數歸零嗎？（會記錄一筆歸零歷史；寵物與食物保留）', () => {
+                const cur = getCurrentClass();
+                if (cur) {
+                    dailyBackup(snapshotOfState(), true);
+                    commit('resetPoints', { classId: cur.id, ts: Date.now() });
+                    showToast('全班分數已重置', 'success');
+                }
+            });
+        });
+
+        document.getElementById('btnCustomPoint').addEventListener('click', () => {
+            const targetId = document.getElementById('targetStudentId').value;
+            const points   = parseInt(document.getElementById('customPointValue').value) || 0;
+            const reason   = document.getElementById('customPointReason').value || '自訂調整';
+            if (points !== 0) { addPoints(targetId, points, reason); closeAllModals(); }
+        });
+
+        document.getElementById('petBody').addEventListener('click', handlePetClick);
+        document.getElementById('myPetBtn').addEventListener('click', () => openPetModal(state.loggedInStudentId));
+        document.getElementById('viewPetBtn').addEventListener('click', () => openPetModal(document.getElementById('targetStudentId').value));
+        document.getElementById('backupBtn').addEventListener('click', downloadBackup);
+        document.getElementById('restoreFile').addEventListener('change', restoreFromFile);
+        document.getElementById('restoreAutoBtn').addEventListener('click', restoreLatestAuto);
+        document.getElementById('clearRecordsBtn').addEventListener('click', () => {
+            const withPets = document.getElementById('clearPetsToo').checked;
+            confirmAction('清空分數紀錄', `確定要清空「所有班級」的分數紀錄${withPets ? '和寵物' : ''}嗎？`, () => {
+                dailyBackup(snapshotOfState(), true);
+                downloadBackup();
+                commit('clearRecords', { withPets });
+                showToast('分數紀錄已清空', 'success');
+            });
+        });
+        document.getElementById('exportDataBtn').addEventListener('click', exportData);
+
+        document.getElementById('savePinBtn').addEventListener('click', () => {
+            const p = document.getElementById('newPinInput').value.trim();
+            if (p) { commit('setPin', { pin: p }); document.getElementById('newPinInput').value = ''; showToast('密碼已更新', 'success'); }
+            else showToast('密碼不能為空', 'error');
+        });
+
+        document.getElementById('saveSettingsBtn').addEventListener('click', saveSettings);
+        document.getElementById('runDiagnosticsBtn').addEventListener('click', runDiagnostics);
+        document.getElementById('syncRetryBtn').addEventListener('click', () => { startFirebaseSync(); flush(); });
+        document.getElementById('syncBannerClose').addEventListener('click', () => { document.getElementById('syncBanner').classList.remove('show'); });
+
+        document.querySelectorAll('.close-modal').forEach(btn => btn.addEventListener('click', closeAllModals));
+        document.getElementById('modalOverlay').addEventListener('click', e => { if (e.target.id === 'modalOverlay') closeAllModals(); });
+        document.getElementById('confirmActionBtn').addEventListener('click', () => {
+            if (confirmActionCallback) { confirmActionCallback(); confirmActionCallback = null; }
+            closeAllModals();
+        });
+    }
+
+    // =====================================================
+    // 登入處理
+    // =====================================================
+    function handleStudentLogin() {
+        const classId = document.getElementById('loginClassSelect').value;
+        const name    = document.getElementById('loginStudentName').value.trim();
+        const errEl   = document.getElementById('studentLoginError');
+        if (!classId || !name) { errEl.innerHTML = '<i class="fa-solid fa-circle-exclamation"></i> 請選擇班級並輸入姓名'; errEl.classList.remove('hidden'); return; }
+        const cls = state.classes.find(c => c.id === classId);
+        if (!cls) { errEl.innerHTML = '<i class="fa-solid fa-circle-exclamation"></i> 班級不存在'; errEl.classList.remove('hidden'); return; }
+        const student = cls.students.find(s => s.name === name);
+        if (student) {
+            state.isTeacher = false;
+            state.loggedInStudentId = student.id;
+            state.currentClassId = classId;
+            errEl.classList.add('hidden');
+            updateUIBasedOnRole();
+            showToast(`歡迎回來，${escapeHtml(student.name)}!`, 'success');
+            openPetModal(student.id);
+        } else {
+            errEl.innerHTML = '<i class="fa-solid fa-circle-exclamation"></i> 找不到該學生，請確認姓名';
+            errEl.classList.remove('hidden');
+        }
+    }
+
+    function handleTeacherLogin() {
+        const pin = document.getElementById('pinInput').value.trim();
+        if (pin === state.adminPin) {
+            state.isTeacher = true;
+            state.loggedInStudentId = null;
+            document.getElementById('pinInput').value = '';
+            document.getElementById('loginError').classList.add('hidden');
+            closeAllModals();
+            updateUIBasedOnRole();
+            showToast('登入成功，已解鎖教師權限', 'success');
+        } else {
+            document.getElementById('loginError').classList.remove('hidden');
+            const modal = document.getElementById('loginModal');
+            modal.classList.add('animate-pulse');
+            setTimeout(() => modal.classList.remove('animate-pulse'), 500);
+        }
+    }
+
+    // =====================================================
+    // 設定 Modal
+    // =====================================================
+    function openSettingsModal() {
+        renderSettingsShortcuts();
+        renderAutoBackups();
+        const box = document.getElementById('diagnosticsBox');
+        if (box) box.innerHTML = '';
+        openModal('settingsModal');
+        runDiagnostics();
+    }
+
+    function createShortcutSettingRow(item, type) {
+        const div = document.createElement('div');
+        div.className = 'flex gap-2 items-center shortcut-row bg-white p-2 rounded border border-slate-200 shadow-sm';
+        div.dataset.type = type;
+        div.innerHTML = `
+            <div class="flex-grow flex gap-2">
+                <input type="text" class="shortcut-label w-full px-2 py-1.5 border border-slate-300 rounded text-sm focus:border-primary outline-none" value="${item.label}" placeholder="項目名稱">
+                <input type="number" class="shortcut-points w-20 px-2 py-1.5 border border-slate-300 rounded text-sm text-center focus:border-primary outline-none" value="${Math.abs(item.points)}" min="1">
+            </div>
+            <button class="text-slate-400 hover:text-danger p-2 bg-slate-50 hover:bg-red-50 rounded transition-colors" onclick="this.parentElement.remove()"><i class="fa-solid fa-trash"></i></button>`;
+        return div;
+    }
+
+    function addShortcutRow(type) {
+        document.getElementById(type === 'positive' ? 'settingsPosList' : 'settingsNegList')
+            .appendChild(createShortcutSettingRow({ label: '', points: 1 }, type));
+    }
+
+    function renderSettingsShortcuts() {
+        const pos = document.getElementById('settingsPosList');
+        const neg = document.getElementById('settingsNegList');
+        pos.innerHTML = ''; neg.innerHTML = '';
+        state.shortcuts.positive.forEach(item => pos.appendChild(createShortcutSettingRow(item, 'positive')));
+        state.shortcuts.negative.forEach(item => neg.appendChild(createShortcutSettingRow(item, 'negative')));
+    }
+
+    function saveSettings() {
+        const newPos = [], newNeg = [];
+        document.querySelectorAll('#settingsPosList .shortcut-row').forEach(row => {
+            const label = row.querySelector('.shortcut-label').value.trim();
+            const pts   = parseInt(row.querySelector('.shortcut-points').value) || 1;
+            if (label) newPos.push({ id: 'p_' + generateId(), label, icon: 'fa-star', points: Math.abs(pts) });
+        });
+        document.querySelectorAll('#settingsNegList .shortcut-row').forEach(row => {
+            const label = row.querySelector('.shortcut-label').value.trim();
+            const pts   = parseInt(row.querySelector('.shortcut-points').value) || 1;
+            if (label) newNeg.push({ id: 'n_' + generateId(), label, icon: 'fa-circle-exclamation', points: -Math.abs(pts) });
+        });
+        commit('setShortcuts', { shortcuts: { positive: newPos, negative: newNeg } });
+        showToast('設定已儲存', 'success');
+        closeAllModals();
+    }
+
+    // =====================================================
+    // Modal 控制
+    // =====================================================
+    function openModal(modalId) {
+        if (modalCloseTimeout) { clearTimeout(modalCloseTimeout); modalCloseTimeout = null; }
+        document.querySelectorAll('.modal-content').forEach(m => { m.classList.add('hidden'); m.classList.remove('scale-100'); m.classList.add('scale-95'); });
+        const overlay = document.getElementById('modalOverlay');
+        const modal   = document.getElementById(modalId);
+        overlay.classList.remove('hidden');
+        setTimeout(() => {
+            overlay.classList.remove('opacity-0');
+            modal.classList.remove('hidden');
+            setTimeout(() => { modal.classList.remove('scale-95'); modal.classList.add('scale-100'); }, 10);
+        }, 10);
+    }
+
+    function closeAllModals() {
+        petView = null;
+        stopBattleAnimation();
+        const overlay = document.getElementById('modalOverlay');
+        overlay.classList.add('opacity-0');
+        document.querySelectorAll('.modal-content').forEach(m => { m.classList.remove('scale-100'); m.classList.add('scale-95'); });
+        if (modalCloseTimeout) clearTimeout(modalCloseTimeout);
+        modalCloseTimeout = setTimeout(() => {
+            overlay.classList.add('hidden');
+            document.querySelectorAll('.modal-content').forEach(m => m.classList.add('hidden'));
+            document.getElementById('loginError').classList.add('hidden');
+            document.getElementById('pinInput').value = '';
+        }, 300);
+    }
+
+    function confirmAction(title, message, callback) {
+        document.getElementById('confirmTitle').textContent = title;
+        document.getElementById('confirmMessage').textContent = message;
+        confirmActionCallback = callback;
+        openModal('confirmModal');
+    }
+
+    // =====================================================
+    // 班級管理
+    // =====================================================
+    function saveClass() {
+        const name   = document.getElementById('classNameInput').value.trim();
+        const editId = document.getElementById('editClassId').value;
+        if (!name) { showToast('請輸入班級名稱', 'error'); return; }
+        if (editId) {
+            if (commit('renameClass', { classId: editId, name })) showToast(`班級名稱已更新: ${escapeHtml(name)}`, 'success');
+        } else {
+            const classId = generateId();
+            commit('addClass', { classId, name });
+            state.currentClassId = classId;
+            localStorage.setItem(LOCAL_CLASS_KEY, classId);
+            showToast(`已建立班級: ${escapeHtml(name)}`, 'success');
+        }
+        renderClassSelect();
+        renderStudents();
+        renderStats();
+        closeAllModals();
+    }
+
+    // =====================================================
+    // 學生管理
+    // =====================================================
+    function populateAvatarSelection() {
+        const container = document.getElementById('avatarSelection');
+        container.innerHTML = '';
+        const input = document.getElementById('selectedAvatar');
+        avatarIcons.forEach((icon, idx) => {
+            const btn = document.createElement('button');
+            btn.className = `w-10 h-10 rounded-lg border-2 flex items-center justify-center text-lg transition-colors ${idx === 0 ? 'border-primary bg-indigo-50 text-primary' : 'border-slate-200 text-slate-500 hover:border-slate-300'}`;
+            btn.innerHTML = `<i class="fa-solid ${icon}"></i>`;
+            btn.addEventListener('click', e => {
+                e.preventDefault();
+                container.querySelectorAll('button').forEach(b => { b.className = 'w-10 h-10 rounded-lg border-2 border-slate-200 flex items-center justify-center text-lg text-slate-500 hover:border-slate-300 transition-colors'; });
+                btn.className = 'w-10 h-10 rounded-lg border-2 border-primary bg-indigo-50 flex items-center justify-center text-lg text-primary transition-colors';
+                input.value = icon;
+            });
+            container.appendChild(btn);
+        });
+    }
+
+    function openStudentModal(student = null) {
+        const title   = document.getElementById('studentModalTitle');
+        const nameIn  = document.getElementById('studentNameInput');
+        const idIn    = document.getElementById('editStudentId');
+        const avatarIn = document.getElementById('selectedAvatar');
+        const container = document.getElementById('avatarSelection');
+
+        if (student) { title.textContent = '編輯學生'; nameIn.value = student.name; idIn.value = student.id; avatarIn.value = student.avatar || 'fa-user'; }
+        else          { title.textContent = '新增學生'; nameIn.value = ''; idIn.value = ''; avatarIn.value = 'fa-user'; }
+
+        container.querySelectorAll('button').forEach(b => {
+            const hasIcon = b.querySelector('i').classList.contains(avatarIn.value);
+            b.className = hasIcon
+                ? 'w-10 h-10 rounded-lg border-2 border-primary bg-indigo-50 flex items-center justify-center text-lg text-primary transition-colors'
+                : 'w-10 h-10 rounded-lg border-2 border-slate-200 flex items-center justify-center text-lg text-slate-500 hover:border-slate-300 transition-colors';
+        });
+        openModal('studentModal');
+        setTimeout(() => nameIn.focus(), 100);
+    }
+
+    function saveStudent() {
+        const cur = getCurrentClass();
+        if (!cur) { showToast('請先建立並選擇一個班級', 'error'); return; }
+        const name   = document.getElementById('studentNameInput').value.trim();
+        const editId = document.getElementById('editStudentId').value;
+        const avatar = document.getElementById('selectedAvatar').value;
+        if (!name) { showToast('請輸入學生姓名', 'error'); return; }
+        if (editId) {
+            if (commit('editStudent', { classId: cur.id, studentId: editId, name, avatar })) showToast('已更新學生資料', 'success');
+        } else {
+            commit('addStudent', { classId: cur.id, studentId: generateId(), name, avatar });
+            showToast(`已新增學生: ${escapeHtml(name)}`, 'success');
+        }
+        closeAllModals();
+    }
+
+    function deleteStudent(studentId) {
+        const cur = getCurrentClass();
+        if (!cur) return;
+        dailyBackup(snapshotOfState(), true);
+        if (commit('deleteStudent', { classId: cur.id, studentId })) showToast('已刪除學生');
+    }
+
+    // =====================================================
+    // 加減分 + 歷史紀錄
+    // =====================================================
+    function renderPointShortcuts() {
+        const pos = document.getElementById('positiveShortcuts');
+        const neg = document.getElementById('negativeShortcuts');
+        pos.innerHTML = ''; neg.innerHTML = '';
+
+        const makeBtn = (item, type) => {
+            const isPos = type === 'positive';
+            const btn = document.createElement('button');
+            btn.className = `border rounded-lg p-2 flex flex-col items-center justify-center gap-1 transition-colors ${isPos ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100' : 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'}`;
+            btn.innerHTML = `
+                <div class="w-8 h-8 rounded-full ${isPos ? 'bg-emerald-100' : 'bg-red-100'} flex items-center justify-center mb-1"><i class="fa-solid ${item.icon}"></i></div>
+                <span class="text-xs font-semibold">${item.label}</span>
+                <span class="text-sm font-bold ${isPos ? 'text-emerald-600' : 'text-red-600'}">${item.points > 0 ? '+' + item.points : item.points}</span>`;
+            btn.addEventListener('click', () => {
+                const targetId = document.getElementById('targetStudentId').value;
+                addPoints(targetId, item.points, item.label);
+                closeAllModals();
+            });
+            return btn;
+        };
+
+        state.shortcuts.positive.forEach(item => pos.appendChild(makeBtn(item, 'positive')));
+        state.shortcuts.negative.forEach(item => neg.appendChild(makeBtn(item, 'negative')));
+    }
+
+    function renderPointHistoryList(student) {
+        const container = document.getElementById('pointHistoryList');
+        container.innerHTML = '';
+        const hist = (student.history || []).slice(-8).reverse();
+        if (hist.length === 0) { container.innerHTML = '<p class="text-slate-400">尚無紀錄</p>'; return; }
+        hist.forEach(h => {
+            const { date, time } = formatDateTime(h.ts);
+            const sign = h.points > 0 ? `+${h.points}` : h.points;
+            const color = h.points > 0 ? 'text-secondary' : 'text-danger';
+            const row = document.createElement('div');
+            row.className = 'flex justify-between items-center border-b border-slate-100 py-1';
+            row.innerHTML = `<span>${date} ${time}・${escapeHtml(h.reason)}</span><span class="font-bold ${color}">${sign}</span>`;
+            container.appendChild(row);
+        });
+    }
+
+    function openPointModal(student) {
+        document.getElementById('targetStudentId').value = student.id;
+        document.getElementById('pointTargetName').querySelector('span').textContent = student.name;
+        document.getElementById('customPointValue').value = 1;
+        document.getElementById('customPointReason').value = '';
+        renderPointHistoryList(student);
+        openModal('pointModal');
+    }
+
+    function addPoints(studentId, points, reason) {
+        const cur = getCurrentClass();
+        if (!cur) return;
+        const student = cur.students.find(s => s.id === studentId);
+        if (!student) return;
+        if (!commit('addPoints', { classId: cur.id, studentId, points, reason, ts: Date.now() })) return;
+        const updated = findStudent(state, cur.id, studentId);
+        updateStudentScoreDisplay(studentId, updated.score, points);
+        const txt = points > 0 ? `加 ${points} 分` : `扣 ${Math.abs(points)} 分`;
+        showToast(`${escapeHtml(updated.name)} ${txt} (${escapeHtml(reason)})`, points > 0 ? 'success' : 'error');
+    }
+
+    function updateStudentScoreDisplay(studentId, newScore, pointsChange) {
+        const card = document.querySelector(`.student-card[data-id="${studentId}"]`);
+        if (!card) return;
+        const scoreDisplay = card.querySelector('.score-display');
+        if (scoreDisplay) {
+            scoreDisplay.textContent = newScore;
+            scoreDisplay.className = `font-black text-lg score-display ${newScore < 0 ? 'text-danger' : (newScore > 0 ? 'text-secondary' : 'text-slate-500')}`;
+            scoreDisplay.classList.remove('point-animation');
+            void scoreDisplay.offsetWidth;
+            scoreDisplay.classList.add('point-animation');
+        }
+        createFloatingPoint(card, pointsChange);
+    }
+
+    function createFloatingPoint(cardEl, points) {
+        const el = document.createElement('div');
+        el.className = `floating-point ${points > 0 ? 'text-secondary' : 'text-danger'}`;
+        el.textContent = points > 0 ? `+${points}` : points;
+        el.style.cssText = 'left:50%;top:30%;transform:translate(-50%,-50%)';
+        cardEl.appendChild(el);
+        setTimeout(() => { if (el.parentNode === cardEl) cardEl.removeChild(el); }, 1000);
+    }
+
+    // =====================================================
+    // 匯出 Excel (.xlsx)：總表 + 完整加扣分歷史紀錄
+    // =====================================================
+    async function exportData() {
+        const cur = getCurrentClass();
+        if (!cur || !cur.students?.length) { showToast('沒有資料可匯出', 'error'); return; }
+
+        const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+        const row = arr => arr.map(esc).join(',');
+
+        // 區塊 1：完整加扣分紀錄（依時間排序）
+        const allEntries = [];
+        cur.students.forEach(s => {
+            (s.history || []).forEach(h => allEntries.push({ name: s.name, ...h }));
+        });
+        try {
+            for (const id of (baseData?.archives || [])) {
+                const snap = await firebase.firestore().collection(FIRESTORE_COLLECTION).doc(id).get();
+                (snap.data()?.entries || []).filter(e => e.classId === cur.id).forEach(e => {
+                    const s = cur.students.find(x => x.id === e.studentId);
+                    if (s) e.history.forEach(h => allEntries.push({ name: s.name, ...h }));
+                });
+            }
+        } catch (e) { showToast('部分封存紀錄讀取失敗，請連上網路後再匯出一次', 'error'); }
+        allEntries.sort((a, b) => a.ts - b.ts);
+
+        const lines = [];
+        lines.push(row(['【加扣分紀錄】']));
+        lines.push(row(['姓名', '日期', '時間', '項目', '分數變化', '異動後總分']));
+        if (allEntries.length === 0) {
+            lines.push(row(['（尚無加減分紀錄）']));
+        } else {
+            allEntries.forEach(h => {
+                const { date, time } = formatDateTime(h.ts);
+                lines.push(row([h.name, date, time, h.reason, h.points, h.scoreAfter]));
+            });
+        }
+
+        // 區塊 2：目前總分
+        lines.push('');
+        lines.push(row(['【目前總分】']));
+        lines.push(row(['姓名', '目前總分', '比賽獎勵', '已使用分數', '寵物']));
+        getSortedStudents(cur.students).forEach(s => {
+            lines.push(row([s.name, s.score, s.bonus || 0, s.spent || 0, (s.pets || []).map(p => `${petTitle(p)} Lv.${petLevel(p)}${p.dead ? '（已死亡）' : ''}`).join('、')]));
+        });
+
+        // UTF-8 BOM：讓 Excel 正確顯示中文
+        const csv = '\uFEFF' + lines.join('\r\n');
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+        a.download = `${cur.name}_加分紀錄_${new Date().toISOString().slice(0, 10)}.csv`;
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        showToast('CSV 已匯出', 'success');
+    }
+
+    // =====================================================
+    // Toast 通知
+    // =====================================================
+    function showToast(message, type = 'info') {
+        const container = document.getElementById('toast-container');
+        const toast = document.createElement('div');
+        const iconMap = { success: 'fa-circle-check text-secondary', error: 'fa-circle-exclamation text-danger', info: 'fa-circle-info text-primary' };
+        toast.className = `toast ${type}`;
+        toast.innerHTML = `<i class="fa-solid ${iconMap[type] || iconMap.info} text-xl"></i> <span class="font-medium text-sm">${message}</span>`;
+        container.appendChild(toast);
+        setTimeout(() => toast.classList.add('show'), 10);
+        setTimeout(() => { toast.classList.remove('show'); setTimeout(() => container.removeChild(toast), 300); }, 3000);
+    }
+
+    // =====================================================
+    // 啟動
+    // =====================================================
+    window.addEventListener('DOMContentLoaded', async () => {
+        try { await window.libsReady; } catch (e) {}
+        initApp();
+        if (window.libStatus.firebase) logDiag('Firebase SDK 來源：' + window.libStatus.firebaseSource);
+        window.libStatus.errors.forEach(msg => logDiag('❌ ' + msg));
+    });
+    </script>
+</body>
+</html>
