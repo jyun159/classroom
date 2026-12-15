@@ -99,6 +99,20 @@
         @keyframes shakeHit { 25% { transform: translateX(-7px); filter: brightness(1.8); } 75% { transform: translateX(7px); } }
         #toast-container { pointer-events: none; }
         @media (max-width: 640px) { #toast-container { top: 8px; bottom: auto; } }
+        .happy-hop { animation: hop .6s ease-out; }
+        .droop-shake { animation: droop .5s ease-in-out; }
+        @keyframes droop { 20% { transform: translateX(-5px) rotate(-3deg); } 50% { transform: translateX(5px) rotate(3deg); } 80% { transform: translateX(-3px); } }
+        .egg-wobble { animation: wobble .6s ease-in-out; }
+        @keyframes wobble { 20% { transform: rotate(-9deg); } 40% { transform: rotate(8deg); } 60% { transform: rotate(-5deg); } 80% { transform: rotate(3deg); } }
+        .pet-svg { transform-origin: 50% 90%; }
+        .pet-anim.mood-happy { animation: idleBob 1.4s ease-in-out infinite; }
+        .pet-anim.mood-okay { animation: idleBob 3.2s ease-in-out infinite; }
+        .pet-anim.mood-weak { animation: idleSlump 4s ease-in-out infinite; }
+        .pet-anim.mood-dying { animation: idleShiver .35s linear infinite; }
+        @keyframes idleBob { 50% { transform: translateY(-5px) scale(1.02,.99); } }
+        @keyframes idleSlump { 50% { transform: scaleY(.96) translateY(2px); } }
+        @keyframes idleShiver { 25% { transform: translateX(-1.5px); } 75% { transform: translateX(1.5px); } }
+        @keyframes hop { 0%,100% { transform: translateY(0); } 25% { transform: translateY(-18px) scale(1.08); } 50% { transform: translateY(0) scale(.95,1.05); } 75% { transform: translateY(-9px); } }
         #syncBanner { display:none; }
         #syncBanner.show { display:flex; }
     </style>
@@ -284,6 +298,8 @@
                 </div>
                 <div class="mb-8">
                     <h4 class="font-bold text-slate-700 mb-3 border-b pb-2">自訂快捷鍵 (加減分)</h4>
+                    <p class="text-sm mb-2 bg-indigo-50 text-indigo-800 rounded-lg px-3 py-2">目前編輯：<b id="settingsClassName"></b>　每個班級可以有自己的項目。要改另一個班，請先關閉設定，從上方切換班級。</p>
+                    <label class="flex items-center gap-2 text-sm mb-3"><input type="checkbox" id="applyAllClasses"> 儲存時，同步套用到所有班級</label>
                     <div class="mb-6">
                         <h5 class="font-semibold text-secondary mb-2"><i class="fa-solid fa-circle-plus"></i> 加分項目</h5>
                         <div id="settingsPosList" class="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3"></div>
@@ -386,15 +402,18 @@
                 <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-6" id="negativeShortcuts"></div>
                 <div class="border-t border-slate-100 pt-4 mt-2 mb-4">
                     <h4 class="font-medium text-slate-700 mb-3 text-sm">自訂分數</h4>
-                    <div class="flex items-center gap-2">
-                        <input type="number" id="customPointValue" value="1" class="w-20 px-3 py-2 border border-slate-300 rounded-lg text-center font-bold focus:outline-none focus:border-primary">
+                    <div class="flex items-center gap-2 mb-2">
+                        <input type="text" inputmode="numeric" pattern="[0-9]*" id="customPointValue" value="1" onfocus="this.select()" class="w-20 px-3 py-2 border border-slate-300 rounded-lg text-center font-bold focus:outline-none focus:border-primary">
                         <input type="text" id="customPointReason" placeholder="輸入原因 (選填)" class="flex-grow px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:border-primary">
-                        <button class="bg-primary text-white px-4 py-2 rounded-lg font-medium hover:bg-indigo-700 transition-colors" id="btnCustomPoint">確定</button>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button id="btnCustomPlus" class="bg-secondary text-white py-3 rounded-lg font-bold text-lg">＋ 加分</button>
+                        <button id="btnCustomMinus" class="bg-danger text-white py-3 rounded-lg font-bold text-lg">－ 扣分</button>
                     </div>
                 </div>
                 <div class="border-t border-slate-100 pt-4">
                     <h4 class="font-medium text-slate-700 mb-2 text-sm"><i class="fa-solid fa-clock-rotate-left"></i> 最近紀錄</h4>
-                    <div id="pointHistoryList" class="text-xs text-slate-500 space-y-1 max-h-32 overflow-y-auto"></div>
+                    <div id="pointHistoryList" class="text-xs text-slate-500 space-y-1 max-h-64 overflow-y-auto"></div>
                 </div>
             </div>
         </div>
@@ -403,7 +422,7 @@
         <div id="petModal" class="modal-content hidden bg-white rounded-2xl shadow-xl w-full max-w-lg transform scale-95 transition-transform duration-300 overflow-hidden max-h-[92vh] flex flex-col">
             <div class="flex justify-between items-center p-4 border-b border-slate-100 bg-slate-50">
                 <h3 class="text-lg font-bold text-slate-800">🐣 <span id="petOwner"></span> 的寵物</h3>
-                <button class="close-modal text-slate-400 hover:text-slate-600 p-1"><i class="fa-solid fa-xmark text-xl"></i></button>
+                <div class="flex items-center gap-1"><button id="soundBtn" class="text-xl px-2" onclick="toggleSound()">🔊</button><button class="close-modal text-slate-400 hover:text-slate-600 p-1"><i class="fa-solid fa-xmark text-xl"></i></button></div>
             </div>
             <div id="petBody" class="p-4 overflow-y-auto space-y-4"></div>
         </div>
@@ -588,12 +607,12 @@
         const pet = a.petId ? s?.pets?.find(p => p.id === a.petId) : s?.pets?.[0];
         const alive = pet && !pet.dead;
         const log = (points, reason, ts, target) => {
-            (target.history = target.history || []).push({ ts, points, reason, scoreAfter: target.score });
+            (target.history = target.history || []).push({ id: op.id, ts, points, reason, scoreAfter: target.score });
         };
         switch (op.type) {
             case 'addPoints':
                 if (!s) return false;
-                s.score += a.points; log(a.points, a.reason, a.ts, s); return true;
+                s.score += a.points; log(a.points, a.reason, a.ts, s); forgiveDebt(s); return true;
             case 'resetPoints':
                 if (!cls) return false;
                 cls.students.forEach(x => {
@@ -613,6 +632,29 @@
             case 'deleteStudent': if (!s) return false; cls.students = cls.students.filter(x => x.id !== a.studentId); return true;
             case 'setPin':       data.adminPin = a.pin; return true;
             case 'setShortcuts': data.shortcuts = a.shortcuts; return true;
+            case 'setClassShortcuts':
+                if (a.all) { data.classes.forEach(c => { c.shortcuts = clone(a.shortcuts); }); return true; }
+                if (!cls) return false;
+                cls.shortcuts = clone(a.shortcuts); return true;
+            case 'editEntry':
+            case 'deleteEntry': {
+                if (!s) return false;
+                const h = s.history || [];
+                const i = h.findIndex(e => (e.id || ('t' + e.ts)) === a.entryKey);
+                if (i < 0) return false;
+                const old = h[i].points;
+                let delta;
+                if (op.type === 'editEntry') {
+                    const np = Number(a.points);
+                    if (!Number.isInteger(np) || np === 0) return false;
+                    delta = np - old;
+                    h[i].points = np; h[i].reason = a.reason; h[i].edited = true;
+                } else { delta = -old; h.splice(i, 1); }
+                s.score += delta;
+                forgiveDebt(s);
+                for (let k = i; k < h.length; k++) h[k].scoreAfter = (h[k].scoreAfter || 0) + delta;
+                return true;
+            }
             case 'restore':
                 data.classes = clone(a.data.classes); data.adminPin = a.data.adminPin; data.shortcuts = a.data.shortcuts;
                 normalizeData(data);
@@ -959,6 +1001,7 @@
         if (prevLogin && state.classes.some(c => c.id === prevLogin)) loginSel.value = prevLogin;
 
         renderPointShortcuts();
+        refreshPointHistory();
 
         const main = document.getElementById('mainContent');
         if (main.style.display !== 'none') {
@@ -1030,6 +1073,33 @@
             agi:   Math.round((5 + lv * 6)   * (k === 'thunder' ? 1.35 : 1))
         };
     }
+    // 心情依體力比例決定
+    function petMood(pet) {
+        if (pet.dead) return 'dead';
+        if (petLevel(pet) === 0) return 'egg';
+        const r = petHp(pet) / petStats(pet).hp;
+        return r >= .7 ? 'happy' : r >= .4 ? 'okay' : r >= .15 ? 'weak' : 'dying';
+    }
+    const MOODS = {
+        happy: { emoji: '😊', text: '精神很好，心情愉快', bubble: '好開心～♪' },
+        okay:  { emoji: '🙂', text: '有點累，但還撐得住', bubble: '嗯？' },
+        weak:  { emoji: '😟', text: '受傷了，好累…需要吃東西', bubble: '好累…' },
+        dying: { emoji: '😰', text: '快撐不住了！趕快餵食', bubble: '救命…' }
+    };
+    function faceSVG(mood, big) {
+        const line = d => `<path d="${d}" fill="none" stroke="#1e293b" stroke-width="2.5" stroke-linecap="round"/>`;
+        const eye = x => `<circle cx="${x}" cy="60" r="7" fill="#1e293b"/><circle cx="${x + 2}" cy="57" r="2.6" fill="#fff"/>`;
+        const blush = o => `<ellipse cx="38" cy="71" rx="5" ry="3" fill="#fb7185" opacity="${o}"/><ellipse cx="82" cy="71" rx="5" ry="3" fill="#fb7185" opacity="${o}"/>`;
+        if (mood === 'happy') return `${eye(48)}${eye(72)}<circle cx="46" cy="62" r="1.5" fill="#fff"/><circle cx="70" cy="62" r="1.5" fill="#fff"/>${blush(.95)}
+            <path d="M52 69Q60 82 68 69Z" fill="#9f1239" stroke="#1e293b" stroke-width="2" stroke-linejoin="round"/><ellipse cx="60" cy="76" rx="4" ry="2.4" fill="#fb7185"/>
+            ${big ? '<path d="M98 26c-3-6-12-3-9 4 2 4 9 8 9 8s7-4 9-8c3-7-6-10-9-4z" fill="#f43f5e"/>' : ''}`;
+        if (mood === 'okay') return `${eye(48)}${eye(72)}${blush(.55)}${line('M54 71Q60 75 66 71')}`;
+        if (mood === 'weak') return `<ellipse cx="48" cy="62" rx="6" ry="4" fill="#1e293b"/><ellipse cx="72" cy="62" rx="6" ry="4" fill="#1e293b"/>
+            ${line('M40 58L55 52M80 58L65 52')}${blush(.25)}${line('M53 77Q60 70 67 77')}<path d="M88 50Q92 58 88 61Q84 58 88 50Z" fill="#7dd3fc"/>`;
+        return `<ellipse cx="60" cy="70" rx="35" ry="38" fill="#fff" opacity=".28"/>${line('M41 60Q48 66 55 60M65 60Q72 66 79 60')}
+            <path d="M44 66Q41 74 44 77Q47 74 44 66Z M76 66Q73 74 76 77Q79 74 76 66Z" fill="#7dd3fc"/>${line('M52 79Q56 73 60 79Q64 73 68 79')}`;
+    }
+
     function petHp(pet) { return pet.dead ? 0 : Math.max(0, petStats(pet).hp - (pet.damage || 0)); }
     function petTitle(pet) { return pet.name || (petLevel(pet) === 0 ? SPECIES[pet.species].egg : SPECIES[pet.species].name); }
     function adoptCost(s) { return (s.adopted || 0) === 0 ? 0 : NEW_PET_COST; }
@@ -1059,7 +1129,7 @@
             s.adopted = (s.adopted || 0) + 1;
             delete s.pet;
         }));
-        (data.classes || []).forEach(c => (c.students || []).forEach(s => (s.pets || []).forEach(upgradeCurve)));
+        (data.classes || []).forEach(c => (c.students || []).forEach(s => { forgiveDebt(s); (s.pets || []).forEach(upgradeCurve); }));
         return data;
     }
 
@@ -1087,7 +1157,12 @@
         if (lv >= 1) return '幼年期';
         return '蛋';
     }
-    function availablePoints(s) { return Math.max(0, (s.score || 0) + (s.bonus || 0) - (s.spent || 0)); }
+    function availablePoints(s) { return Math.max(0, (Number(s.score) || 0) + (Number(s.bonus) || 0) - (Number(s.spent) || 0)); }
+    // 老師扣分後，若已兌換的分數超過現有分數，超出的部分視為免除（不追討），之後加的分數才能使用
+    function forgiveDebt(s) {
+        const bal = (Number(s.score) || 0) + (Number(s.bonus) || 0);
+        if ((Number(s.spent) || 0) > bal) s.spent = Math.max(0, bal);
+    }
     function todayKey() {
         const d = new Date();
         return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
@@ -1100,7 +1175,8 @@
     function petSVG(pet, size) {
         const sp = SPECIES[pet.species] || SPECIES.fire;
         const lv = petLevel(pet);
-        const open = `<svg viewBox="0 0 120 120" width="${size}" height="${size}" aria-label="${stageName(lv)}"${pet.dead ? ' style="filter:grayscale(1);opacity:.55"' : ''}>`;
+        const mood = petMood(pet);
+        const open = `<svg viewBox="0 0 120 120" class="pet-svg mood-${mood}${size >= 100 ? ' pet-anim' : ''}" width="${size}" height="${size}" aria-label="${stageName(lv)}"${pet.dead ? ' style="filter:grayscale(1);opacity:.55"' : ''}>`;
         const star = (x, y, r, c) => `<path d="M${x} ${y-r}L${x+r*.3} ${y-r*.3}L${x+r} ${y}L${x+r*.3} ${y+r*.3}L${x} ${y+r}L${x-r*.3} ${y+r*.3}L${x-r} ${y}L${x-r*.3} ${y-r*.3}Z" fill="${c}"/>`;
         if (lv === 0) {
             const p = (pet.exp || 0) / LEVEL_EXP[1];
@@ -1128,10 +1204,7 @@
                 <ellipse cx="45" cy="106" rx="12" ry="7" fill="${sp.dark}"/><ellipse cx="75" cy="106" rx="12" ry="7" fill="${sp.dark}"/>
                 <ellipse cx="60" cy="70" rx="35" ry="38" fill="${sp.main}" stroke="${sp.dark}" stroke-width="2.5"/>
                 <ellipse cx="60" cy="86" rx="22" ry="19" fill="${sp.light}"/>
-                <circle cx="48" cy="60" r="7" fill="#1e293b"/><circle cx="72" cy="60" r="7" fill="#1e293b"/>
-                <circle cx="50" cy="57" r="2.6" fill="#fff"/><circle cx="74" cy="57" r="2.6" fill="#fff"/>
-                <ellipse cx="38" cy="71" rx="5" ry="3" fill="#fb7185" opacity=".7"/><ellipse cx="82" cy="71" rx="5" ry="3" fill="#fb7185" opacity=".7"/>
-                <path d="M54 70Q60 77 66 70" fill="none" stroke="#1e293b" stroke-width="2.5" stroke-linecap="round"/>
+                ${faceSVG(mood, size >= 100)}
                 ${gem}${crown}
             </g></svg>`;
     }
@@ -1149,6 +1222,7 @@
     function canCare(studentId) { return state.isTeacher || state.loggedInStudentId === studentId; }
 
     function openPetModal(studentId) {
+        updateSoundButton();
         petView = { classId: state.currentClassId, studentId, petId: null, adopting: false, battleId: null, confirmStage: null };
         petSignature = '';
         stopBattleAnimation();
@@ -1183,7 +1257,7 @@
         const pets = s.pets || [];
         const wallet = `<div class="flex justify-center gap-2 text-sm flex-wrap">
             <span class="bg-amber-100 text-amber-800 rounded-full px-3 py-1 font-bold">可兌換分數 ${availablePoints(s)}</span>
-            <span class="bg-slate-100 text-slate-600 rounded-full px-3 py-1">總分 ${s.score}・比賽獎勵 ${s.bonus || 0}・已使用 ${s.spent || 0}</span></div>`;
+            <span class="bg-slate-100 text-slate-600 rounded-full px-3 py-1">總分 ${s.score}＋比賽獎勵 ${s.bonus || 0}－已使用 ${s.spent || 0}</span></div>`;
 
         const pet = currentPet(s);
         const adopting = !pet || petView.adopting;
@@ -1215,11 +1289,13 @@
         const bag = s.bag || {};
         const bar = (value, color) => `<div class="mt-1 h-3 bg-white rounded-full overflow-hidden border"><div class="h-full" style="width:${value}%;background:${color}"></div></div>`;
 
+        const mood = petMood(pet);
         const portrait = `<div class="rounded-2xl p-3 text-center" style="background:${sp.light}55">
-                <div class="flex justify-center">${petSVG(pet, 150)}</div>
+                <div id="petPortrait" class="flex justify-center relative cursor-pointer" title="點一下摸摸看">${petSVG(pet, 150)}</div>
                 <div class="text-xl font-black">${escapeHtml(petTitle(pet))}
                     ${care && !pet.dead ? '<button data-act="rename" class="text-slate-400 text-sm" title="改名字"><i class="fa-solid fa-pen"></i></button>' : ''}</div>
                 <div class="text-sm font-bold" style="color:${sp.dark}">Lv.${lv}・${stageName(lv)}${lv ? '・' + sp.name : ''}</div>
+                ${pet.dead ? '' : lv === 0 ? '<div class="text-xs text-slate-500 mt-1">🥚 點一下蛋，聽聽裡面的動靜</div>' : `<div class="text-xs font-bold text-slate-700 mt-1">${MOODS[mood].emoji} ${MOODS[mood].text}</div><div class="text-[11px] text-slate-400">點一下寵物，牠會回應你</div>`}
                 ${pet.dead ? '<p class="mt-2 font-bold text-slate-600">👼 體力歸零，寵物已經離開了</p>' : `
                     ${lv ? `<div class="mt-2 text-xs text-left font-bold ${hp < stats.hp * .4 ? 'text-danger' : 'text-slate-600'}">❤️ 體力 ${hp} / ${stats.hp}${hp < stats.hp * .4 ? '（危險！快餵食）' : ''}</div>${bar(hp / stats.hp * 100, '#ef4444')}` : ''}
                     <div class="mt-2 text-xs text-left text-slate-600">${max ? '已達最高等級！' : lv === 0 ? `🥚 孵化進度 ${pet.exp} / ${next}` : `⭐ 成長值 ${pet.exp} / ${next}（再 ${next - pet.exp} 升級）`}</div>${bar(pct, sp.main)}`}
@@ -1317,9 +1393,11 @@
             renderPetModal();
             return;
         }
+        if (e.target.closest('#petPortrait') && !e.target.closest('[data-act]')) { petTap(); return; }
         const btn = e.target.closest('[data-act]');
         if (!btn || btn.disabled) return;
         const act = btn.dataset.act, food = btn.dataset.food;
+        if (act === 'move' || act === 'back' || act === 'cancel') audio();
         if (act === 'back') { petView.battleId = null; stopBattleAnimation(); petSignature = ''; renderPetModal(); return; }
         if (act === 'cancel') { petView.confirmStage = null; renderPetModal(); return; }
         if (!canCare(petView.studentId)) return;
@@ -1335,23 +1413,31 @@
             const petId = generateId();
             const name = document.getElementById('petNameInput').value.trim();
             petView.petId = petId; petView.adopting = false;
+            petVoice(chosenEgg, 'happy', 1);
             commit('adopt', { ...base, petId, species: chosenEgg, name, ts: Date.now() });
             return;
         }
         if (!pet) return;
         petView.petId = pet.id;
         if (act === 'buy') {
-            if (commit('buy', { ...target, food })) showToast(`兌換了 ${FOODS[food].name}`, 'success');
+            if (commit('buy', { ...target, food })) { playSound('coin'); showToast(`兌換了 ${FOODS[food].name}`, 'success'); }
         } else if (act === 'feed') {
-            commit('feed', { ...target, food });
+            if (commit('feed', { ...target, food })) {
+                playSound('munch');
+                const now = (find()?.pets || []).find(p => p.id === pet.id) || pet;
+                const m = petMood(now);
+                setTimeout(() => petVoice(now.species, m === 'weak' || m === 'dying' ? 'okay' : 'happy', petLevel(now)), 330);
+                petReact('happy-hop');
+            }
         } else if (act === 'icon') {
+            playSound('click');
             commit('setIcon', { ...base, petId: before.iconPet === pet.id ? null : pet.id });
         } else if (act === 'pat') {
-            if (commit('pat', { ...target, day: todayKey() })) showToast('寵物很開心！成長 +1', 'success');
+            if (commit('pat', { ...target, day: todayKey() })) { petVoice(pet.species, 'happy', petLevel(pet)); petReact('happy-hop'); showToast('寵物很開心！成長 +1', 'success'); }
         } else if (act === 'forage') {
             const r = Math.random();
             const found = r < .55 ? 'berry' : r < .85 ? 'apple' : 'meal';
-            if (commit('forage', { ...target, day: todayKey(), food: found })) showToast(`覓食找到了 ${FOODS[found].emoji} ${FOODS[found].name}！`, 'success');
+            if (commit('forage', { ...target, day: todayKey(), food: found })) { playSound('coin'); showToast(`覓食找到了 ${FOODS[found].emoji} ${FOODS[found].name}！`, 'success'); }
         } else if (act === 'rename') {
             const name = prompt('幫寵物取個新名字（最多 12 字）', pet.name || '');
             if (name !== null) commit('renamePet', { ...target, name: name.trim().slice(0, 12) });
@@ -1360,6 +1446,7 @@
             if (act === 'challenge' && isRisky(pet, stage)) { petView.confirmStage = stage; renderPetModal(); return; }
             petView.confirmStage = null;
             stopBattleAnimation();
+            playSound('start');
             commit('startBattle', { ...target, battleId: generateId(), stage,
                 seed: Math.floor(Math.random() * 4294967296), day: todayKey() });
             document.getElementById('petBody').scrollTop = 0;
@@ -1375,6 +1462,7 @@
         const lvAfter = after ? petLevel(after) : 0;
         if (lvAfter > lvBefore) {
             const sp = SPECIES[after.species];
+            if (lvBefore === 0) playSound('hatch'); else playSound('levelUp');
             showToast(lvBefore === 0 ? `🎉 蛋孵化了！${sp.name}誕生！` : `🎉 升到 Lv.${lvAfter}！學會「${sp.skills[lvAfter - 1]}」`, 'success');
         }
     }
@@ -1447,7 +1535,7 @@
 
         if (move === 'flee') {
             b.over = 'flee';
-            push('me', '🏃', `${name} 逃跑了！`);
+            push('me', '🏃', `${name} 逃跑了！`, { flee: true });
             b.events = events;
             return true;
         }
@@ -1463,7 +1551,7 @@
         const dodgeFoe = Math.min(.25, Math.max(.03, .08 + (foe.agi - me.agi) / 200));
         let landed = false;
         for (let i = 0; i < (skill?.hits || 1) && b.foeHp > 0; i++) {
-            if (rnd() < dodgeFoe) { push('me', fx, `${name} 使出${label}，被閃開了`, { miss: true }); continue; }
+            if (rnd() < dodgeFoe) { push('me', fx, `${name} 使出${label}，被閃開了`, { miss: true, skill: !!skill }); continue; }
             landed = true;
             const crit = rnd() < (skill?.crit || .1);
             const dmg = Math.round(roll(atk * (skill?.mult || BASIC_ATTACK)) * (crit ? 1.5 : 1));
@@ -1471,7 +1559,7 @@
             // 恢復量最多回到開賽時的體力，避免靠比賽免費補血
             const gain = Math.min(b.startHp - b.myHp, Math.round(dmg * (skill?.drain || 0) + me.hp * (skill?.heal || 0)));
             b.myHp += Math.max(0, gain);
-            push('me', fx, `${name} 使出${label}${crit ? '（爆擊！）' : ''}，造成 ${dmg} 傷害${gain > 0 ? `，恢復 ${gain}` : ''}`, { dmg, heal: gain > 0 ? gain : 0 });
+            push('me', fx, `${name} 使出${label}${crit ? '（爆擊！）' : ''}，造成 ${dmg} 傷害${gain > 0 ? `，恢復 ${gain}` : ''}`, { dmg, heal: gain > 0 ? gain : 0, skill: !!skill, crit });
         }
         if (skill?.burn && landed) b.burn = skill.burn;
         if (skill?.boost) b.boost = skill.boost;
@@ -1479,7 +1567,7 @@
         if (b.burn > 0 && b.foeHp > 0) {
             const dmg = burnDamage(pet);
             b.foeHp = Math.max(0, b.foeHp - dmg); b.burn--;
-            push('me', pet.species === 'leaf' ? '🌱' : '🔥', `${foeName}受到持續傷害 ${dmg}${b.burn ? `（還剩 ${b.burn} 回合）` : '（效果結束）'}`, { dmg });
+            push('me', pet.species === 'leaf' ? '🌱' : '🔥', `${foeName}受到持續傷害 ${dmg}${b.burn ? `（還剩 ${b.burn} 回合）` : '（效果結束）'}`, { dmg, dot: true });
         }
 
         if (b.foeHp > 0) {
@@ -1550,7 +1638,14 @@
                 <div id="battleControls" class="space-y-2"></div>`;
         }
         const maxMe = petStats(pet).hp, maxFoe = foeStats(b.stage).hp;
-        const setHp = (myHp, foeHp) => [['me', myHp, maxMe], ['foe', foeHp, maxFoe]].forEach(([k, v, m]) => {
+        let shownMood = null;
+        const setHp = (myHp, foeHp) => { syncMood(myHp); setBars(myHp, foeHp); };
+        const syncMood = myHp => {
+            const m = petMood({ ...pet, dead: false, damage: maxMe - myHp });
+            const svg = document.querySelector('#meSprite svg');
+            if (m !== shownMood && svg) { svg.outerHTML = petSVG({ ...pet, dead: false, damage: maxMe - myHp }, 120); shownMood = m; }
+        };
+        const setBars = (myHp, foeHp) => [['me', myHp, maxMe], ['foe', foeHp, maxFoe]].forEach(([k, v, m]) => {
             document.getElementById(k + 'Bar').style.width = (v / m * 100) + '%';
             document.getElementById(k + 'Hp').textContent = `體力 ${v} / ${m}`;
         });
@@ -1592,11 +1687,24 @@
             };
             float(to, ev.miss ? `${ev.fx} 沒打中` : ev.dmg ? `${ev.fx} -${ev.dmg}` : ev.fx, ev.who === 'me' ? 'text-orange-600' : 'text-red-600');
             if (ev.heal) float(from, `+${ev.heal}`, 'text-emerald-600');
+            if (ev.flee) playSound('flee');
+            else if (ev.dot) playSound('burn');
+            else if (ev.who === 'me') {
+                if (ev.miss) playSound('miss');
+                else { if (ev.skill) playSound('skill', pet.species); else playSound('basic'); battleTimers.push(setTimeout(() => playSound(ev.crit ? 'crit' : 'hit'), 220)); }
+            } else { playSound(ev.miss ? 'miss' : 'hurt'); if (!ev.miss) setTimeout(() => petVoice(pet.species, 'hurt', petLevel(pet)), 150); }
             if (ev.dmg) { to.classList.remove('shake'); void to.offsetWidth; to.classList.add('shake'); }
             setHp(ev.myHp, ev.foeHp);
             setStatus(ev);
         }, i * 900)));
-        battleTimers.push(setTimeout(() => { if (document.getElementById('arena')) finish(); }, b.events.length * 900));
+        battleTimers.push(setTimeout(() => {
+            if (!document.getElementById('arena')) return;
+            finish();
+            if (b.over && b.over !== 'flee') {
+                playSound(b.over);
+                setTimeout(() => petVoice(pet.species, b.over === 'win' ? 'cheer' : 'dying', petLevel(pet)), 500);
+            }
+        }, b.events.length * 900));
     }
 
     function showBattleControls(s, pet, b, care) {
@@ -1625,6 +1733,164 @@
             <button data-act="move" data-move="flee" class="w-full py-2 rounded-lg border-2 border-slate-300 font-bold text-slate-600">🏃 逃跑（不再受傷，報名費不退）</button>`;
     }
 
+
+    // =====================================================
+    // 音效（用 Web Audio 即時合成，不需要任何音檔）
+    // =====================================================
+    let audioCtx = null;
+    let soundOn = true;
+    try { soundOn = localStorage.getItem('classroom_sound') !== '0'; } catch (e) {}
+
+    function audio() {
+        try {
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            return audioCtx;
+        } catch (e) { return null; }
+    }
+    function tone(freq, dur, o = {}) {
+        const ctx = audio(); if (!ctx) return;
+        const t0 = ctx.currentTime + (o.at || 0);
+        const osc = ctx.createOscillator(), g = ctx.createGain();
+        osc.type = o.type || 'sine';
+        osc.frequency.setValueAtTime(freq, t0);
+        if (o.to) osc.frequency.exponentialRampToValueAtTime(o.to, t0 + dur);
+        if (o.vibrato) {
+            const lfo = ctx.createOscillator(), lg = ctx.createGain();
+            lfo.frequency.value = 22; lg.gain.value = freq * .05;
+            lfo.connect(lg); lg.connect(osc.frequency); lfo.start(t0); lfo.stop(t0 + dur);
+        }
+        const vol = o.vol || .16;
+        g.gain.setValueAtTime(.0001, t0);
+        g.gain.exponentialRampToValueAtTime(vol, t0 + .012);
+        g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
+        osc.connect(g); g.connect(ctx.destination);
+        osc.start(t0); osc.stop(t0 + dur + .02);
+    }
+    function noise(dur, o = {}) {
+        const ctx = audio(); if (!ctx) return;
+        const t0 = ctx.currentTime + (o.at || 0);
+        const buf = ctx.createBuffer(1, Math.max(1, Math.floor(ctx.sampleRate * dur)), ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+        const src = ctx.createBufferSource(); src.buffer = buf;
+        const f = ctx.createBiquadFilter(); f.type = o.filter || 'lowpass';
+        f.frequency.setValueAtTime(o.from || 1500, t0);
+        if (o.to) f.frequency.exponentialRampToValueAtTime(o.to, t0 + dur);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(o.vol || .2, t0);
+        g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
+        src.connect(f); f.connect(g); g.connect(ctx.destination);
+        src.start(t0);
+    }
+    const run = (notes, step, o) => notes.forEach((n, i) => tone(n, step * 1.6, { ...o, at: i * step }));
+
+    // 各屬性寵物的音域與音色：焰焰龍低沉、芽芽獸溫和、泡泡靈清亮、啾啾雷尖細
+    const VOICE = {
+        fire:    { f: 170, type: 'sawtooth', vol: .1,  vib: false },
+        leaf:    { f: 440, type: 'triangle', vol: .15, vib: false },
+        water:   { f: 800, type: 'sine',     vol: .16, vib: true },
+        thunder: { f: 1700, type: 'square',  vol: .06, vib: false }
+    };
+    // 依心情發出叫聲；等級越高聲音越低沉（體型變大）
+    function petVoice(species, mood, lv) {
+        if (window.__sfx) window.__sfx.push(`voice:${species}:${mood}`);
+        if (!soundOn || !VOICE[species]) return;
+        try {
+            const v = VOICE[species];
+            const f = v.f * Math.max(.72, 1.4 - (lv || 1) * .065);
+            const o = { type: v.type, vol: v.vol, vibrato: v.vib };
+            const t = (m, d, at, extra) => tone(f * m, d, { ...o, at, ...extra });
+            switch (mood) {
+                case 'happy': t(1, .1, 0, { to: f * 1.3 }); t(1.25, .1, .12, { to: f * 1.6 }); t(1.5, .2, .24, { to: f * 2 }); break;
+                case 'okay':  t(1, .14, 0, { to: f * 1.15 }); t(1.1, .16, .2, { to: f * .95 }); break;
+                case 'weak':  t(1.15, .4, 0, { to: f * .75, vol: v.vol * .7, vibrato: true }); break;
+                case 'dying': t(.95, .6, 0, { to: f * .5, vol: v.vol * .5, vibrato: true }); break;
+                case 'hurt':  t(1.6, .14, 0, { to: f * .8, vol: v.vol * 1.25 }); break;
+                case 'cheer': [1, 1.25, 1.5, 2].forEach((m, i) => t(m, .12, i * .1, { to: f * m * 1.2 })); break;
+            }
+        } catch (e) { console.warn('voice error', e); }
+    }
+    // 戰鬥技能音效
+    const SKILL_FX = {
+        fire:    () => { noise(.35, { from: 600, to: 3000, vol: .22 }); tone(180, .3, { type: 'sawtooth', to: 420, vol: .09 }); },
+        water:   () => { [500, 750, 620, 900].forEach((f, i) => tone(f, .09, { to: f * 1.6, at: i * .07, vol: .13 })); noise(.25, { filter: 'bandpass', from: 1200, to: 400, vol: .08, at: .1 }); },
+        leaf:    () => { noise(.3, { filter: 'highpass', from: 1500, to: 5000, vol: .12 }); tone(520, .2, { type: 'triangle', to: 880, vol: .1 }); },
+        thunder: () => { tone(1800, .22, { type: 'square', to: 120, vol: .1 }); noise(.18, { filter: 'highpass', from: 3000, vol: .18, at: .02 }); }
+    };
+    const SFX = {
+        click:   () => tone(740, .06, { type: 'triangle', vol: .09 }),
+        knock:   () => { noise(.05, { from: 600, vol: .3 }); noise(.05, { from: 500, vol: .3, at: .14 }); },
+        coin:    () => { tone(988, .07, { type: 'square', vol: .07 }); tone(1319, .2, { type: 'square', vol: .07, at: .07 }); },
+        munch:   () => { noise(.06, { from: 900, vol: .18 }); noise(.06, { from: 700, vol: .18, at: .1 }); noise(.06, { from: 800, vol: .18, at: .2 }); },
+        hatch:   () => { noise(.05, { filter: 'highpass', from: 2500, vol: .25 }); noise(.05, { filter: 'highpass', from: 2500, vol: .25, at: .12 }); noise(.12, { filter: 'highpass', from: 1800, vol: .3, at: .26 }); run([523, 659, 784, 1047, 1319], .1, { type: 'triangle', at: 0 }); },
+        levelUp: () => run([523, 659, 784, 1047, 784, 1047, 1319], .09, { type: 'triangle', vol: .14 }),
+        hit:     () => { noise(.12, { from: 2200, to: 300, vol: .3 }); tone(150, .14, { type: 'sine', to: 60, vol: .25 }); },
+        crit:    () => { noise(.18, { from: 4000, to: 200, vol: .35 }); tone(220, .2, { type: 'sawtooth', to: 60, vol: .2 }); tone(1400, .1, { type: 'square', vol: .08, at: .04 }); },
+        basic:   () => { noise(.08, { filter: 'highpass', from: 1800, to: 900, vol: .15 }); },
+        hurt:    () => { tone(300, .2, { type: 'sawtooth', to: 110, vol: .14 }); noise(.1, { from: 1500, to: 300, vol: .22 }); },
+        miss:    () => noise(.2, { filter: 'bandpass', from: 2500, to: 600, vol: .1 }),
+        burn:    () => { noise(.3, { from: 900, to: 2500, vol: .12 }); tone(200, .25, { type: 'sawtooth', to: 140, vol: .06 }); },
+        start:   () => { tone(196, .18, { type: 'sawtooth', vol: .1 }); tone(196, .18, { type: 'sawtooth', vol: .1, at: .22 }); tone(294, .4, { type: 'sawtooth', vol: .1, at: .44 }); },
+        win:     () => { run([523, 659, 784, 1047], .13, { type: 'square', vol: .08 }); tone(1047, .5, { type: 'square', vol: .08, at: .55 }); tone(1319, .5, { type: 'triangle', vol: .1, at: .55 }); },
+        lose:    () => run([392, 349, 330, 262], .22, { type: 'triangle', vol: .13 }),
+        flee:    () => run([330, 392, 440, 523, 659, 784], .05, { type: 'square', vol: .06 }),
+        dead:    () => { run([440, 392, 330, 262, 196], .3, { type: 'sine', vol: .16 }); }
+    };
+    function playSound(name, species) {
+        if (window.__sfx) window.__sfx.push(name + (species ? ':' + species : ''));
+        if (!soundOn) return;
+        try {
+            if (name === 'skill') SKILL_FX[species]?.();
+            else SFX[name]?.();
+        } catch (e) { console.warn('sound error', e); }
+    }
+    function updateSoundButton() {
+        const b = document.getElementById('soundBtn');
+        if (b) { b.textContent = soundOn ? '🔊' : '🔇'; b.title = soundOn ? '音效開啟（點一下關閉）' : '音效關閉（點一下開啟）'; }
+    }
+    function toggleSound() {
+        soundOn = !soundOn;
+        try { localStorage.setItem('classroom_sound', soundOn ? '1' : '0'); } catch (e) {}
+        updateSoundButton();
+        if (soundOn) playSound('click');
+    }
+    // 點擊後讓寵物跳一下
+    function petHop() {
+        const el = document.querySelector('#petPortrait');
+        if (!el) return;
+        el.classList.remove('happy-hop'); void el.offsetWidth; el.classList.add('happy-hop');
+    }
+
+    // 點寵物的圖像：寵物依心情回應
+    function petReact(cls) {
+        const el = document.getElementById('petPortrait');
+        if (!el) return;
+        el.classList.remove('happy-hop', 'droop-shake', 'egg-wobble'); void el.offsetWidth; el.classList.add(cls);
+    }
+    function petSay(text) {
+        const el = document.getElementById('petPortrait');
+        if (!el) return;
+        const b = document.createElement('div');
+        b.className = 'battle-float text-pink-600';
+        b.textContent = text;
+        el.appendChild(b);
+        setTimeout(() => b.remove(), 900);
+    }
+    let lastTap = 0;
+    function petTap() {
+        if (!petView || petView.adopting || Date.now() - lastTap < 450) return;
+        lastTap = Date.now();
+        const s = findStudent(state, petView.classId, petView.studentId);
+        const pet = s && currentPet(s);
+        if (!pet) return;
+        const mood = petMood(pet);
+        if (mood === 'dead') return;
+        if (mood === 'egg') { playSound('knock'); petReact('egg-wobble'); petSay('…咚咚'); return; }
+        petVoice(pet.species, mood, petLevel(pet));
+        petReact(mood === 'weak' || mood === 'dying' ? 'droop-shake' : 'happy-hop');
+        petSay(MOODS[mood].bubble);
+    }
     // =====================================================
     // 初始化
     // =====================================================
@@ -1934,12 +2200,17 @@
             });
         });
 
-        document.getElementById('btnCustomPoint').addEventListener('click', () => {
+        const customPoints = sign => {
             const targetId = document.getElementById('targetStudentId').value;
-            const points   = parseInt(document.getElementById('customPointValue').value) || 0;
-            const reason   = document.getElementById('customPointReason').value || '自訂調整';
-            if (points !== 0) { addPoints(targetId, points, reason); closeAllModals(); }
-        });
+            const n = parseInt(document.getElementById('customPointValue').value.replace(/[^\d]/g, '')) || 0;
+            if (n <= 0) { showToast('請輸入大於 0 的分數', 'error'); return; }
+            const reason = document.getElementById('customPointReason').value.trim() || (sign > 0 ? '自訂加分' : '自訂扣分');
+            addPoints(targetId, sign * n, reason);
+            closeAllModals();
+        };
+        document.getElementById('btnCustomPlus').addEventListener('click', () => customPoints(1));
+        document.getElementById('btnCustomMinus').addEventListener('click', () => customPoints(-1));
+        document.getElementById('pointHistoryList').addEventListener('click', handleHistoryClick);
 
         document.getElementById('petBody').addEventListener('click', handlePetClick);
         document.getElementById('myPetBtn').addEventListener('click', () => openPetModal(state.loggedInStudentId));
@@ -2038,7 +2309,7 @@
         div.dataset.type = type;
         div.innerHTML = `
             <div class="flex-grow flex gap-2">
-                <input type="text" class="shortcut-label w-full px-2 py-1.5 border border-slate-300 rounded text-sm focus:border-primary outline-none" value="${item.label}" placeholder="項目名稱">
+                <input type="text" class="shortcut-label w-full px-2 py-1.5 border border-slate-300 rounded text-sm focus:border-primary outline-none" value="${escapeHtml(item.label)}" placeholder="項目名稱">
                 <input type="number" class="shortcut-points w-20 px-2 py-1.5 border border-slate-300 rounded text-sm text-center focus:border-primary outline-none" value="${Math.abs(item.points)}" min="1">
             </div>
             <button class="text-slate-400 hover:text-danger p-2 bg-slate-50 hover:bg-red-50 rounded transition-colors" onclick="this.parentElement.remove()"><i class="fa-solid fa-trash"></i></button>`;
@@ -2054,8 +2325,11 @@
         const pos = document.getElementById('settingsPosList');
         const neg = document.getElementById('settingsNegList');
         pos.innerHTML = ''; neg.innerHTML = '';
-        state.shortcuts.positive.forEach(item => pos.appendChild(createShortcutSettingRow(item, 'positive')));
-        state.shortcuts.negative.forEach(item => neg.appendChild(createShortcutSettingRow(item, 'negative')));
+        const sc = getShortcuts();
+        sc.positive.forEach(item => pos.appendChild(createShortcutSettingRow(item, 'positive')));
+        sc.negative.forEach(item => neg.appendChild(createShortcutSettingRow(item, 'negative')));
+        document.getElementById('settingsClassName').textContent = getCurrentClass()?.name || '（尚無班級）';
+        document.getElementById('applyAllClasses').checked = false;
     }
 
     function saveSettings() {
@@ -2070,7 +2344,9 @@
             const pts   = parseInt(row.querySelector('.shortcut-points').value) || 1;
             if (label) newNeg.push({ id: 'n_' + generateId(), label, icon: 'fa-circle-exclamation', points: -Math.abs(pts) });
         });
-        commit('setShortcuts', { shortcuts: { positive: newPos, negative: newNeg } });
+        const shortcuts = { positive: newPos, negative: newNeg };
+        if (state.currentClassId) commit('setClassShortcuts', { classId: state.currentClassId, all: document.getElementById('applyAllClasses').checked, shortcuts });
+        else commit('setShortcuts', { shortcuts });
         showToast('設定已儲存', 'success');
         closeAllModals();
     }
@@ -2093,6 +2369,7 @@
 
     function closeAllModals() {
         petView = null;
+        historyEditKey = null; historyDeleteKey = null;
         stopBattleAnimation();
         const overlay = document.getElementById('modalOverlay');
         overlay.classList.add('opacity-0');
@@ -2202,6 +2479,11 @@
     // =====================================================
     // 加減分 + 歷史紀錄
     // =====================================================
+    function getShortcuts() {
+        const c = getCurrentClass();
+        return (c && c.shortcuts) || state.shortcuts;
+    }
+
     function renderPointShortcuts() {
         const pos = document.getElementById('positiveShortcuts');
         const neg = document.getElementById('negativeShortcuts');
@@ -2213,7 +2495,7 @@
             btn.className = `border rounded-lg p-2 flex flex-col items-center justify-center gap-1 transition-colors ${isPos ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100' : 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'}`;
             btn.innerHTML = `
                 <div class="w-8 h-8 rounded-full ${isPos ? 'bg-emerald-100' : 'bg-red-100'} flex items-center justify-center mb-1"><i class="fa-solid ${item.icon}"></i></div>
-                <span class="text-xs font-semibold">${item.label}</span>
+                <span class="text-xs font-semibold">${escapeHtml(item.label)}</span>
                 <span class="text-sm font-bold ${isPos ? 'text-emerald-600' : 'text-red-600'}">${item.points > 0 ? '+' + item.points : item.points}</span>`;
             btn.addEventListener('click', () => {
                 const targetId = document.getElementById('targetStudentId').value;
@@ -2223,31 +2505,104 @@
             return btn;
         };
 
-        state.shortcuts.positive.forEach(item => pos.appendChild(makeBtn(item, 'positive')));
-        state.shortcuts.negative.forEach(item => neg.appendChild(makeBtn(item, 'negative')));
+        const sc = getShortcuts();
+        sc.positive.forEach(item => pos.appendChild(makeBtn(item, 'positive')));
+        sc.negative.forEach(item => neg.appendChild(makeBtn(item, 'negative')));
     }
+
+    let historyEditKey = null;
+    let historyDeleteKey = null;
+    const entryKey = h => h.id || ('t' + h.ts);
 
     function renderPointHistoryList(student) {
         const container = document.getElementById('pointHistoryList');
         container.innerHTML = '';
-        const hist = (student.history || []).slice(-8).reverse();
+        const hist = (student.history || []).slice(-30).reverse();
         if (hist.length === 0) { container.innerHTML = '<p class="text-slate-400">尚無紀錄</p>'; return; }
         hist.forEach(h => {
+            const key = entryKey(h);
             const { date, time } = formatDateTime(h.ts);
-            const sign = h.points > 0 ? `+${h.points}` : h.points;
-            const color = h.points > 0 ? 'text-secondary' : 'text-danger';
             const row = document.createElement('div');
-            row.className = 'flex justify-between items-center border-b border-slate-100 py-1';
-            row.innerHTML = `<span>${date} ${time}・${escapeHtml(h.reason)}</span><span class="font-bold ${color}">${sign}</span>`;
+            if (historyDeleteKey === key) {
+                row.className = 'flex items-center gap-2 bg-red-50 border border-red-200 rounded-lg p-2';
+                row.innerHTML = `<span class="flex-grow text-red-700 font-semibold">刪除「${escapeHtml(h.reason)}（${h.points > 0 ? '+' : ''}${h.points}）」？分數會扣回</span>
+                    <button data-hact="confirmdel" data-key="${key}" class="bg-danger text-white rounded px-3 py-2 font-bold text-sm">刪除</button>
+                    <button data-hact="cancel" class="border border-slate-300 bg-white rounded px-3 py-2 text-sm">取消</button>`;
+            } else if (historyEditKey === key) {
+                const isPos = h.points > 0;
+                row.className = 'he-form bg-amber-50 border border-amber-200 rounded-lg p-2 space-y-2';
+                row.innerHTML = `<div class="text-[11px] text-amber-700">${date} ${time}　修改這筆紀錄</div>
+                    <div class="flex gap-2">
+                        <select class="he-sign border border-slate-300 rounded px-2 py-1.5 text-sm"><option value="1" ${isPos ? 'selected' : ''}>加分</option><option value="-1" ${isPos ? '' : 'selected'}>扣分</option></select>
+                        <input class="he-val w-16 border border-slate-300 rounded px-2 py-1.5 text-center font-bold text-sm" inputmode="numeric" value="${Math.abs(h.points)}" onfocus="this.select()">
+                        <input class="he-reason flex-grow border border-slate-300 rounded px-2 py-1.5 text-sm" value="${escapeHtml(h.reason)}">
+                    </div>
+                    <div class="flex gap-2">
+                        <button data-hact="save" data-key="${key}" class="flex-1 bg-primary text-white rounded py-2 font-bold text-sm">儲存</button>
+                        <button data-hact="cancel" class="flex-1 border border-slate-300 bg-white rounded py-2 text-sm">取消</button>
+                    </div>`;
+            } else {
+                const sign = h.points > 0 ? `+${h.points}` : h.points;
+                const color = h.points > 0 ? 'text-secondary' : 'text-danger';
+                const canEdit = state.isTeacher && h.reason !== '重置歸零';
+                row.className = 'flex items-center gap-1 border-b border-slate-100 py-1';
+                row.innerHTML = `<span class="flex-grow">${date} ${time}・${escapeHtml(h.reason)}${h.edited ? ' <span class="text-amber-600">(已修改)</span>' : ''}</span>
+                    <span class="font-bold ${color}">${sign}</span>
+                    ${canEdit ? `<button data-hact="edit" data-key="${key}" class="px-2 py-1 text-slate-400 hover:text-primary" title="修改"><i class="fa-solid fa-pen"></i></button>
+                    <button data-hact="del" data-key="${key}" class="px-2 py-1 text-slate-400 hover:text-danger" title="刪除"><i class="fa-solid fa-trash"></i></button>` : ''}`;
+            }
             container.appendChild(row);
         });
     }
 
+    function currentPointStudent() {
+        const cur = getCurrentClass();
+        const id = document.getElementById('targetStudentId').value;
+        return cur ? { cur, id, student: cur.students.find(s => s.id === id) } : {};
+    }
+
+    function refreshPointHistory() {
+        if (historyEditKey || historyDeleteKey || document.getElementById('pointModal').classList.contains('hidden')) return;
+        const { student } = currentPointStudent();
+        if (student) renderPointHistoryList(student);
+    }
+
+    function handleHistoryClick(e) {
+        const btn = e.target.closest('[data-hact]');
+        if (!btn || !state.isTeacher) return;
+        const { cur, id, student } = currentPointStudent();
+        if (!student) return;
+        const act = btn.dataset.hact, key = btn.dataset.key;
+        if (act === 'edit') { historyEditKey = key; renderPointHistoryList(student); }
+        else if (act === 'cancel') { historyEditKey = null; historyDeleteKey = null; renderPointHistoryList(student); }
+        else if (act === 'save') {
+            const form = btn.closest('.he-form');
+            const n = parseInt(form.querySelector('.he-val').value.replace(/[^\d]/g, '')) || 0;
+            if (n <= 0) { showToast('請輸入大於 0 的分數', 'error'); return; }
+            const points = Number(form.querySelector('.he-sign').value) * n;
+            const reason = form.querySelector('.he-reason').value.trim() || '調整紀錄';
+            historyEditKey = null;
+            dailyBackup(snapshotOfState(), true);
+            if (commit('editEntry', { classId: cur.id, studentId: id, entryKey: key, points, reason })) showToast('紀錄已修改，分數已重新計算', 'success');
+            renderPointHistoryList(findStudent(state, cur.id, id) || student);
+        } else if (act === 'del') {
+            historyDeleteKey = key; historyEditKey = null; renderPointHistoryList(student);
+        } else if (act === 'confirmdel') {
+            historyDeleteKey = null;
+            dailyBackup(snapshotOfState(), true);
+            if (commit('deleteEntry', { classId: cur.id, studentId: id, entryKey: key })) showToast('紀錄已刪除，分數已重新計算', 'success');
+            renderPointHistoryList(findStudent(state, cur.id, id) || student);
+        }
+    }
+
     function openPointModal(student) {
+
         document.getElementById('targetStudentId').value = student.id;
         document.getElementById('pointTargetName').querySelector('span').textContent = student.name;
         document.getElementById('customPointValue').value = 1;
         document.getElementById('customPointReason').value = '';
+        historyEditKey = null; historyDeleteKey = null;
+        renderPointShortcuts();
         renderPointHistoryList(student);
         openModal('pointModal');
     }
