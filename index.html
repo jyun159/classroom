@@ -663,7 +663,8 @@
                     cost = it.cost; itemName = it.name;
                 }
                 if (!s || !Number.isInteger(cost) || cost <= 0 || (Number(s.score) || 0) < cost) return false;
-                if (a.itemId) { const it = cls.shop.find(x => x.id === a.itemId); if (it.stock !== null) it.stock--; }
+                if (a.itemId) { const it = cls.shop.find(x => x.id === a.itemId);
+                    if (it.stock !== null) { it.stock--; if (it.group && it.syncStock) data.classes.forEach(c => (c.shop || []).forEach(x => { if (x !== it && x.group === it.group && x.syncStock && x.stock !== null) x.stock = it.stock; })); } }
                 s.score -= cost;
                 s.redeemed = (s.redeemed || 0) + cost;
                 log(-cost, '兌換實物：' + (itemName || '獎品'), a.ts, s);
@@ -2346,9 +2347,34 @@
         if (it.img && !(typeof it.img === 'string' && it.img.startsWith('data:image/') && it.img.length < 80000)) return false;
         const clean = { id: it.id, name: String(it.name).trim(), emoji: String(it.emoji || '').slice(0, 4), img: it.img || null, cost, stock };
         const i = cls.shop.findIndex(x => x.id === clean.id);
+        const group = (i >= 0 && cls.shop[i].group) || a.groupId;
         if (i >= 0) cls.shop[i] = clean;
         else if (cls.shop.length < SHOP_MAX_ITEMS) cls.shop.push(clean);
         else return false;
+        // 同步到其他班級：同一件商品用 group 串起來；點數／數量是否同步各自可選
+        const link = a.link;
+        if (link && group) {
+            const targets = (link.classIds || []).filter(id => id !== cls.id);
+            const mine = cls.shop.find(x => x.id === clean.id);
+            // 取消勾選的班級：解除連結
+            data.classes.forEach(c => { if (c.id !== cls.id && !targets.includes(c.id)) (c.shop || []).forEach(x => { if (x.group === group) { delete x.group; delete x.syncCost; delete x.syncStock; } }); });
+            if (!targets.length) { delete mine.group; delete mine.syncCost; delete mine.syncStock; return true; }
+            mine.group = group; mine.syncCost = !!link.syncCost; mine.syncStock = !!link.syncStock;
+            targets.forEach(cid => {
+                const c = data.classes.find(z => z.id === cid); if (!c) return;
+                c.shop = c.shop || [];
+                let dst = c.shop.find(x => x.group === group);
+                if (!dst) {
+                    if (c.shop.length >= SHOP_MAX_ITEMS) return;
+                    dst = { id: (a.copyIds || {})[cid] || (group + '_' + cid), cost: mine.cost, stock: mine.stock };
+                    c.shop.push(dst);
+                }
+                dst.name = mine.name; dst.emoji = mine.emoji; dst.img = mine.img;
+                if (mine.syncCost) dst.cost = mine.cost;
+                if (mine.syncStock) dst.stock = mine.stock;
+                dst.group = group; dst.syncCost = mine.syncCost; dst.syncStock = mine.syncStock;
+            });
+        }
         return true;
     }
     const EMOJI_HINTS = [
@@ -2389,6 +2415,7 @@
                 ${shopThumb(it, 84)}
                 <div class="font-bold text-sm mt-1 break-all">${escapeHtml(it.name)}</div>
                 <div class="text-amber-600 font-black">${it.cost} 分</div>
+                ${state.isTeacher && it.group && state.classes.some(c => c.id !== state.currentClassId && (c.shop || []).some(x => x.group === it.group)) ? `<div class="text-[11px] text-primary font-bold">🔗 與其他班同步${it.syncCost ? '・點數' : ''}${it.syncStock ? '・數量' : ''}</div>` : ''}
                 <div class="text-[11px] ${out ? 'text-danger font-bold' : 'text-slate-500'}">${out ? '已兌完' : it.stock === null ? '數量不限' : `剩 ${it.stock} 個`}</div>
                 ${me && !out ? `<div class="text-[11px] font-bold ${gap <= 0 ? 'text-secondary' : 'text-slate-400'}">${gap <= 0 ? '✅ 分數夠了' : `還差 ${gap} 分`}</div>` : ''}
                 ${state.isTeacher ? `<div data-drag="${it.id}" title="按住拖曳換位置" style="touch-action:none;cursor:grab" class="w-full text-center text-slate-400 text-sm select-none py-1 border border-dashed rounded mb-1">⠿ 拖曳排序</div><div class="flex gap-1 mt-1"><button data-shop="edit" data-id="${it.id}" class="text-xs px-2 py-1 rounded bg-slate-100">編輯</button><button data-shop="del" data-id="${it.id}" class="text-xs px-2 py-1 rounded bg-red-50 text-danger">刪除</button></div>` : ''}
@@ -2414,9 +2441,27 @@
                 <input id="shopName" value="${escapeHtml(f.name)}" maxlength="20" placeholder="商品名稱（例如：橡皮擦）" class="flex-grow border rounded-lg p-2"></div>
             <div class="flex gap-2 items-center text-sm"><label class="flex items-center gap-1">需要 <input id="shopCost" type="text" inputmode="numeric" value="${f.cost}" class="w-16 border rounded-lg p-2 text-center font-bold"> 分</label>
                 <label class="flex items-center gap-1">數量 <input id="shopStock" type="text" inputmode="numeric" value="${f.stock === null ? '' : f.stock}" placeholder="不限" class="w-16 border rounded-lg p-2 text-center font-bold"></label></div>
+            ${shopLinkHtml(f)}
             <p class="text-[11px] text-slate-500">數量留空＝不限量。照片可上傳或直接貼上，會自動縮小。沒放照片時，系統會依商品名稱自動挑 emoji（也能自己改）。</p>
             <div class="flex gap-2">${f.id ? '<button data-shop="cancel" class="flex-1 py-2 rounded-lg border border-slate-300">取消編輯</button>' : ''}
                 <button data-shop="save" class="flex-1 py-2 rounded-lg bg-primary text-white font-bold">${f.id ? '儲存修改' : '上架商品'}</button></div></div>`;
+    }
+    function shopLinkHtml(f) {
+        const others = state.classes.filter(c => c.id !== state.currentClassId);
+        if (!others.length) return '<div class="border rounded-lg p-2 bg-slate-50 text-[11px] text-slate-500">🔗 同步到其他班級：目前只有一個班級，新增第二個班級後這裡就能選。</div>';
+        const on = f.linkClasses || [];
+        return `<details class="border rounded-lg p-2 bg-slate-50" onchange="shopLinkSummary()"><summary id="shopLinkSum" class="text-xs font-bold cursor-pointer select-none">${shopLinkText(on.length, f.syncCost !== false, f.syncStock !== false)}</summary><div class="space-y-1 mt-1">
+            ${others.map(c => `<label class="flex items-center gap-2 text-sm"><input type="checkbox" class="shopLinkCls" value="${c.id}" ${on.includes(c.id) ? 'checked' : ''}> ${escapeHtml(c.name)}</label>`).join('')}
+            <div class="flex gap-4 text-sm pt-1"><label class="flex items-center gap-1"><input type="checkbox" id="shopSyncCost" ${f.syncCost === false ? '' : 'checked'}> 點數同步</label>
+                <label class="flex items-center gap-1"><input type="checkbox" id="shopSyncStock" ${f.syncStock === false ? '' : 'checked'}> 數量同步（共用庫存）</label></div>
+            <p class="text-[11px] text-slate-500">打勾的班級會有同一件商品（沒有的會自動新增）。點數／數量同步後，任何一班修改或兌換，其他班級會一起變。沒打勾的班級不受影響。</p></div></details>`;
+    }
+    function shopLinkText(n, cost, stock) {
+        return n ? `🔗 已與 ${n} 個班級同步（${[cost ? '點數' : '', stock ? '數量' : ''].filter(Boolean).join('、') || '僅名稱圖片'}）　▸ 點開設定` : '🔗 同步到其他班級（選填）　▸ 點開設定';
+    }
+    function shopLinkSummary() {
+        const el = document.getElementById('shopLinkSum'); if (!el) return;
+        el.textContent = shopLinkText(document.querySelectorAll('.shopLinkCls:checked').length, document.getElementById('shopSyncCost').checked, document.getElementById('shopSyncStock').checked);
     }
     function shopReadForm() {
         const f = shopForm || (shopForm = { id: '', img: null });
@@ -2426,6 +2471,11 @@
         f.cost = parseInt(document.getElementById('shopCost').value.replace(/[^\d]/g, '')) || 0;
         const st = document.getElementById('shopStock').value.replace(/[^\d]/g, '');
         f.stock = st === '' ? null : parseInt(st);
+        const cb = document.getElementById('shopSyncCost');
+        if (cb) {
+            f.linkClasses = [...document.querySelectorAll('.shopLinkCls:checked')].map(x => x.value);
+            f.syncCost = cb.checked; f.syncStock = document.getElementById('shopSyncStock').checked;
+        }
         return f;
     }
     function shopClick(e) {
@@ -2433,7 +2483,10 @@
         const b = e.target.closest('[data-shop]');
         if (!b) return;
         const k = b.dataset.shop;
-        if (k === 'edit') { shopForm = { ...shopItems().find(x => x.id === b.dataset.id), emojiTouched: true }; shopRender(true); document.getElementById('shopBody').scrollTop = 99999; }
+        if (k === 'edit') { const cur = shopItems().find(x => x.id === b.dataset.id);
+            shopForm = { ...cur, emojiTouched: true,
+                linkClasses: cur.group ? state.classes.filter(c => c.id !== state.currentClassId && (c.shop || []).some(x => x.group === cur.group)).map(c => c.id) : [] };
+            shopRender(true); document.getElementById('shopBody').scrollTop = 99999; return; shopRender(true); document.getElementById('shopBody').scrollTop = 99999; }
         else if (k === 'cancel') { shopForm = null; shopRender(true); }
         else if (k === 'del') { if (b.dataset.sure === '1') { commit('shopDelete', { classId: state.currentClassId, itemId: b.dataset.id }); shopForm = null; } else { b.dataset.sure = '1'; b.textContent = '確定刪除？'; setTimeout(() => { b.dataset.sure = ''; b.textContent = '刪除'; }, 3000); } }
         else if (k === 'noimg') { shopReadForm().img = null; shopForm.emojiTouched = false; shopNameInput(); shopPrevRefresh(); }
@@ -2441,7 +2494,9 @@
             const f = shopReadForm();
             if (!f.name) { showToast('請輸入商品名稱', 'error'); return; }
             if (f.cost < 1) { showToast('點數要大於 0', 'error'); return; }
-            if (commit('shopSave', { classId: state.currentClassId, item: { id: f.id || generateId(), name: f.name, emoji: f.emoji, img: f.img || null, cost: f.cost, stock: f.stock } })) {
+            const link = state.classes.length > 1 ? { classIds: f.linkClasses || [], syncCost: f.syncCost !== false, syncStock: f.syncStock !== false } : null;
+            const copyIds = {}; (f.linkClasses || []).forEach(cid => { copyIds[cid] = generateId(); });
+            if (commit('shopSave', { classId: state.currentClassId, groupId: f.group || generateId(), link, copyIds, item: { id: f.id || generateId(), name: f.name, emoji: f.emoji, img: f.img || null, cost: f.cost, stock: f.stock } })) {
                 showToast('商品已儲存', 'success'); shopForm = null; shopRender(true);
             }
         }
