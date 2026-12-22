@@ -99,7 +99,8 @@
         @keyframes shakeHit { 25% { transform: translateX(-7px); filter: brightness(1.8); } 75% { transform: translateX(7px); } }
         #toast-container { pointer-events: none; }
         @media (max-width: 640px) { #toast-container { top: 8px; bottom: auto; } }
-        .happy-hop { animation: hop .6s ease-out; }
+        #shopPasteBox:empty:before { content: attr(data-ph); color:#94a3b8; }
+.happy-hop { animation: hop .6s ease-out; }
         .droop-shake { animation: droop .5s ease-in-out; }
         @keyframes droop { 20% { transform: translateX(-5px) rotate(-3deg); } 50% { transform: translateX(5px) rotate(3deg); } 80% { transform: translateX(-3px); } }
         .egg-wobble { animation: wobble .6s ease-in-out; }
@@ -199,8 +200,10 @@
                 <button id="addClassBtn" class="teacher-only hidden bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg w-10 h-10 flex items-center justify-center transition-colors" title="新增班級"><i class="fa-solid fa-plus"></i></button>
                 <span id="studentClassDisplay" class="student-only font-bold text-lg text-primary px-2">載入中...</span>
                 <button id="myPetBtn" class="student-only hidden bg-amber-500 hover:bg-amber-600 text-white px-4 py-2 rounded-lg font-bold text-sm">🐣 我的寵物</button>
+                <button id="shopBtnStudent" class="student-only hidden bg-rose-500 hover:bg-rose-600 text-white px-4 py-2 rounded-lg font-bold text-sm">🎁 兌換商店</button>
             </div>
             <div class="teacher-only hidden flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
+                <button id="shopBtnTeacher" class="bg-rose-500 hover:bg-rose-600 text-white px-4 py-2 rounded-lg font-medium text-sm shadow-sm">🎁 管理商店</button>
                 <button id="addStudentBtn" class="bg-primary hover:bg-indigo-700 text-white px-4 py-2 rounded-lg font-medium transition-colors text-sm flex items-center gap-2 shadow-sm"><i class="fa-solid fa-user-plus"></i> <span class="hidden sm:inline">新增學生</span></button>
                 <div class="h-6 w-px bg-slate-300 hidden sm:block mx-1"></div>
                 <button id="exportDataBtn" class="bg-secondary hover:bg-emerald-600 text-white px-4 py-2 rounded-lg font-medium transition-colors text-sm flex items-center gap-2 shadow-sm"><i class="fa-solid fa-file-csv"></i> <span class="hidden md:inline">匯出 CSV</span></button>
@@ -411,6 +414,17 @@
                         <button id="btnCustomMinus" class="bg-danger text-white py-3 rounded-lg font-bold text-lg">－ 扣分</button>
                     </div>
                 </div>
+                <div class="border-t border-slate-100 pt-4 mb-4">
+                    <h4 class="font-medium text-slate-700 mb-1 text-sm">🎁 兌換實體物品</h4>
+                    <p class="text-[11px] text-slate-500 mb-2">會扣掉學生總分，但<b>不影響</b>寵物養成可用的分數。</p>
+                    <select id="redeemItemSel" onchange="redeemPick()" class="w-full mb-2 px-3 py-2 border border-slate-300 rounded-lg bg-white"></select>
+                    <div class="flex items-center gap-2 mb-2">
+                        <input type="text" id="redeemName" placeholder="物品名稱（例如：橡皮擦）" class="flex-grow px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:border-primary">
+                        <input type="text" inputmode="numeric" pattern="[0-9]*" id="redeemCost" value="5" onfocus="this.select()" class="w-16 px-2 py-2 border border-slate-300 rounded-lg text-center font-bold focus:outline-none focus:border-primary">
+                        <span class="text-sm text-slate-500">分</span>
+                    </div>
+                    <button id="btnRedeem" class="w-full bg-amber-500 hover:bg-amber-600 text-white py-2.5 rounded-lg font-bold">🎁 兌換並扣分</button>
+                </div>
                 <div class="border-t border-slate-100 pt-4">
                     <h4 class="font-medium text-slate-700 mb-2 text-sm"><i class="fa-solid fa-clock-rotate-left"></i> 最近紀錄</h4>
                     <div id="pointHistoryList" class="text-xs text-slate-500 space-y-1 max-h-64 overflow-y-auto"></div>
@@ -425,6 +439,15 @@
                 <div class="flex items-center gap-1"><button id="soundBtn" class="text-xl px-2" onclick="toggleSound()">🔊</button><button class="close-modal text-slate-400 hover:text-slate-600 p-1"><i class="fa-solid fa-xmark text-xl"></i></button></div>
             </div>
             <div id="petBody" class="p-4 overflow-y-auto space-y-4"></div>
+        </div>
+
+        <!-- Shop Modal -->
+        <div id="shopModal" class="modal-content hidden bg-white rounded-2xl shadow-xl w-full max-w-lg transform scale-95 transition-transform duration-300 overflow-hidden max-h-[92vh] flex flex-col">
+            <div class="flex justify-between items-center p-4 border-b border-slate-100 bg-slate-50">
+                <h3 class="text-lg font-bold text-slate-800">🎁 兌換商店</h3>
+                <button class="close-modal text-slate-400 hover:text-slate-600 p-1"><i class="fa-solid fa-xmark text-xl"></i></button>
+            </div>
+            <div id="shopBody" class="p-4 overflow-y-auto space-y-4"></div>
         </div>
 
         <!-- Confirm Modal -->
@@ -583,7 +606,7 @@
     const clone = o => JSON.parse(JSON.stringify(o));
 
     function snapshotOfState() {
-        return clone({ classes: state.classes, adminPin: state.adminPin, shortcuts: state.shortcuts });
+        return clone({ classes: state.classes, adminPin: state.adminPin, shortcuts: state.shortcuts, duels: state.duels || {}, shop: state.shop || [] });
     }
 
     function readQueue() {
@@ -616,7 +639,7 @@
             case 'resetPoints':
                 if (!cls) return false;
                 cls.students.forEach(x => {
-                    const old = x.score; x.score = 0; x.spent = 0; x.bonus = 0;   // 寵物與背包保留
+                    const old = x.score; x.score = 0; x.spent = 0; x.bonus = 0; x.redeemed = 0;   // 寵物與背包保留
                     if (old !== 0) log(-old, '重置歸零', a.ts, x);
                 });
                 return true;
@@ -631,6 +654,22 @@
             case 'editStudent':  if (!s) return false; s.name = a.name; s.avatar = a.avatar; return true;
             case 'deleteStudent': if (!s) return false; cls.students = cls.students.filter(x => x.id !== a.studentId); return true;
             case 'setPin':       data.adminPin = a.pin; return true;
+            case 'redeemItem': {
+                // 兌換實體物品：扣總分，但寵物可用分數不變（用 redeemed 補回）
+                let cost = Number(a.cost), itemName = a.name;
+                if (a.itemId) {   // 從商店挑選：點數與庫存以商店為準
+                    const it = (data.shop || []).find(x => x.id === a.itemId);
+                    if (!it || (it.stock !== null && it.stock <= 0)) return false;
+                    cost = it.cost; itemName = it.name;
+                }
+                if (!s || !Number.isInteger(cost) || cost <= 0 || (Number(s.score) || 0) < cost) return false;
+                if (a.itemId) { const it = data.shop.find(x => x.id === a.itemId); if (it.stock !== null) it.stock--; }
+                s.score -= cost;
+                s.redeemed = (s.redeemed || 0) + cost;
+                log(-cost, '兌換實物：' + (itemName || '獎品'), a.ts, s);
+                s.history[s.history.length - 1].physical = true;
+                return true;
+            }
             case 'setShortcuts': data.shortcuts = a.shortcuts; return true;
             case 'setClassShortcuts':
                 if (a.all) { data.classes.forEach(c => { c.shortcuts = clone(a.shortcuts); }); return true; }
@@ -643,14 +682,16 @@
                 const i = h.findIndex(e => (e.id || ('t' + e.ts)) === a.entryKey);
                 if (i < 0) return false;
                 const old = h[i].points;
+                const physical = !!h[i].physical;
                 let delta;
                 if (op.type === 'editEntry') {
                     const np = Number(a.points);
-                    if (!Number.isInteger(np) || np === 0) return false;
+                    if (!Number.isInteger(np) || np === 0 || (h[i].physical && np > 0)) return false;
                     delta = np - old;
                     h[i].points = np; h[i].reason = a.reason; h[i].edited = true;
                 } else { delta = -old; h.splice(i, 1); }
                 s.score += delta;
+                if (physical) s.redeemed = Math.max(0, (s.redeemed || 0) - delta);
                 forgiveDebt(s);
                 for (let k = i; k < h.length; k++) h[k].scoreAfter = (h[k].scoreAfter || 0) + delta;
                 return true;
@@ -711,6 +752,9 @@
                 s.battle = newBattle(pet, a.battleId, a.stage, a.seed);
                 return true;
             }
+            case 'shopSave': case 'shopDelete': return shopOp(data, op);
+            case 'duelInvite': case 'duelRespond': case 'duelCancel': case 'duelMove': case 'duelTick':
+                return duelOp(data, op, cls, s);
             case 'battleMove': {
                 const b = s?.battle;
                 if (!b || b.id !== a.battleId || b.over || b.turn !== a.turn) return false;
@@ -728,7 +772,7 @@
             }
             case 'clearRecords':
                 data.classes.forEach(c => (c.students || []).forEach(x => {
-                    x.score = 0; x.spent = 0; x.bonus = 0; x.history = [];
+                    x.score = 0; x.spent = 0; x.bonus = 0; x.redeemed = 0; x.history = [];
                     delete x.battle; delete x.battleDay; delete x.battleCount; delete x.lastBattle;
                     if (a.withPets) { x.pets = []; x.bag = {}; x.adopted = 0; x.iconPet = null; x.won = []; delete x.cleared; }
                 }));
@@ -743,6 +787,8 @@
         state.classes   = data.classes   || [];
         state.adminPin  = data.adminPin  || state.adminPin;
         if (data.shortcuts) state.shortcuts = data.shortcuts;
+        state.duels = data.duels || {};
+        state.shop = data.shop || [];
 
         const saved = localStorage.getItem(LOCAL_CLASS_KEY);
         if (!state.classes.find(c => c.id === state.currentClassId)) {
@@ -760,7 +806,7 @@
             if (!(view.appliedOps || []).includes(op.id)) applyOp(view, op);
         });
         applyRemoteData(view);
-        const json = JSON.stringify([state.classes, state.adminPin, state.shortcuts]);
+        const json = JSON.stringify([state.classes, state.adminPin, state.shortcuts, state.duels, state.shop]);
         if (json !== lastViewJson) { lastViewJson = json; refreshUI(); }
     }
 
@@ -835,7 +881,7 @@
             data.appliedOps = applied.slice(-500);
             const archive = allowArchive ? splitArchive(data) : null;
             if (archive) tx.set(db.collection(FIRESTORE_COLLECTION).doc(archive.id), { entries: archive.entries });
-            tx.set(docRef, data);
+            tx.set(docRef, JSON.parse(JSON.stringify(data)));
             return data;
         });
     }
@@ -995,6 +1041,8 @@
 
     function refreshUI() {
         if (petView) renderPetModal();
+        duelRender();
+        if (document.getElementById('shopModal') && !document.getElementById('shopModal').classList.contains('hidden')) shopRender(false);
         const loginSel = document.getElementById('loginClassSelect');
         const prevLogin = loginSel.value;
         renderLoginClassSelect();
@@ -1129,7 +1177,7 @@
             s.adopted = (s.adopted || 0) + 1;
             delete s.pet;
         }));
-        (data.classes || []).forEach(c => (c.students || []).forEach(s => { forgiveDebt(s); (s.pets || []).forEach(upgradeCurve); }));
+        (data.classes || []).forEach(c => (c.students || []).forEach(s => { if (s.battle?.friendly) delete s.battle; forgiveDebt(s); (s.pets || []).forEach(upgradeCurve); }));
         return data;
     }
 
@@ -1157,10 +1205,10 @@
         if (lv >= 1) return '幼年期';
         return '蛋';
     }
-    function availablePoints(s) { return Math.max(0, (Number(s.score) || 0) + (Number(s.bonus) || 0) - (Number(s.spent) || 0)); }
+    function availablePoints(s) { return Math.max(0, (Number(s.score) || 0) + (Number(s.redeemed) || 0) + (Number(s.bonus) || 0) - (Number(s.spent) || 0)); }
     // 老師扣分後，若已兌換的分數超過現有分數，超出的部分視為免除（不追討），之後加的分數才能使用
     function forgiveDebt(s) {
-        const bal = (Number(s.score) || 0) + (Number(s.bonus) || 0);
+        const bal = (Number(s.score) || 0) + (Number(s.redeemed) || 0) + (Number(s.bonus) || 0);
         if ((Number(s.spent) || 0) > bal) s.spent = Math.max(0, bal);
     }
     function todayKey() {
@@ -1249,15 +1297,16 @@
             renderBattle(s, care);
             return;
         }
-        const sig = JSON.stringify([s.name, s.score, s.spent, s.bonus, s.pets, s.bag, s.iconPet, s.won,
-            s.battleDay, s.battleCount, care, todayKey(), petView.petId, petView.adopting, petView.confirmStage]);
+        const sig = JSON.stringify([s.name, s.score, s.spent, s.bonus, s.pets, s.bag, s.iconPet, s.won, s.redeemed,
+            s.battleDay, s.battleCount, care, todayKey(), petView.petId, petView.adopting, petView.confirmStage,
+            Object.values(state.duels || {}).map(d => d.id + d.status + duelAlive(d, Date.now()))]);
         if (sig === petSignature) return;   // 沒有變化就不重畫，避免打斷輸入與比賽動畫
         petSignature = sig;
 
         const pets = s.pets || [];
         const wallet = `<div class="flex justify-center gap-2 text-sm flex-wrap">
             <span class="bg-amber-100 text-amber-800 rounded-full px-3 py-1 font-bold">可兌換分數 ${availablePoints(s)}</span>
-            <span class="bg-slate-100 text-slate-600 rounded-full px-3 py-1">總分 ${s.score}＋比賽獎勵 ${s.bonus || 0}－已使用 ${s.spent || 0}</span></div>`;
+            <span class="bg-slate-100 text-slate-600 rounded-full px-3 py-1">總分 ${s.score}＋比賽獎勵 ${s.bonus || 0}${s.redeemed ? `＋實物兌換不扣 ${s.redeemed}` : ''}－已使用 ${s.spent || 0}</span></div>`;
 
         const pet = currentPet(s);
         const adopting = !pet || petView.adopting;
@@ -1371,7 +1420,28 @@
         }).join('');
         return `<div>${title} <span class="font-normal text-slate-500">今天還能比 ${Math.max(0, left)} 次</span></h4>
             <div class="space-y-2">${list}</div>
-            <p class="text-[11px] text-danger mt-1">比賽會受傷，體力歸零寵物會死亡。</p></div>`;
+            <p class="text-[11px] text-danger mt-1">比賽會受傷，體力歸零寵物會死亡。</p></div>${friendlyPanel(s, pet, care)}`;
+    }
+
+    // 友誼賽：邀請同班同學線上對戰（雙方各用自己的平板，對方按「接受」後開打）
+    function friendlyPanel(s, pet, care) {
+        const cls = state.classes.find(c => c.id === petView.classId);
+        const me = state.loggedInStudentId === s.id && !state.isTeacher;
+        const tired = petHp(pet) < petStats(pet).hp * FRIENDLY_MIN_HP;
+        const rows = (cls?.students || []).filter(o => o.id !== s.id).map(o => {
+            const ps = (o.pets || []).filter(p => !p.dead && petLevel(p) > 0).sort((x, y) => petLevel(y) - petLevel(x));
+            if (!ps.length) return '';
+            const busy = duelBusy(o.id);
+            return `<div class="flex items-center gap-2 border rounded-xl p-2">
+                <div class="shrink-0 flex">${ps.slice(0, 3).map(p => petSVG(p, 36)).join('')}</div>
+                <div class="flex-grow min-w-0"><div class="text-sm font-bold truncate">${escapeHtml(o.name)}</div>
+                    <div class="text-[11px] text-slate-500">${ps.slice(0, 3).map(p => `Lv.${petLevel(p)}`).join('、')}${busy ? '・對戰中' : ''}</div></div>
+                ${me ? `<button data-act="friendly" data-opp="${o.id}" ${tired || busy ? 'disabled' : ''} class="text-xs px-3 py-2 rounded-lg bg-teal-600 text-white font-bold disabled:bg-slate-300">⚔️ 邀請對戰</button>` : ''}
+            </div>`;
+        }).join('');
+        return `<div><h4 class="font-bold text-slate-700 mb-1 text-sm">🤝 友誼賽 <span class="font-normal text-slate-500">真人對戰・免報名費・不限次數</span></h4>
+            <p class="text-[11px] text-slate-500 mb-2">邀請同學，對方在自己的平板按「接受」後，雙方同時選招、每回合 30 秒。受傷很輕、不會死亡，贏了得 1～3 分。${me ? '' : '<b>（由學生本人登入後才能邀請）</b>'}${tired ? '<b class="text-danger">寵物太累了（體力低於 40%），先餵食休息吧。</b>' : ''}</p>
+            <div class="space-y-2 max-h-64 overflow-y-auto">${rows || '<p class="text-sm text-slate-400">班上還沒有其他同學的寵物</p>'}</div></div>`;
     }
 
     function handlePetClick(e) {
@@ -1441,6 +1511,11 @@
         } else if (act === 'rename') {
             const name = prompt('幫寵物取個新名字（最多 12 字）', pet.name || '');
             if (name !== null) commit('renamePet', { ...target, name: name.trim().slice(0, 12) });
+        } else if (act === 'friendly') {
+            if (state.loggedInStudentId !== base.studentId) { showToast('請由學生本人在自己的平板上邀請', 'error'); return; }
+            playSound('start');
+            commit('duelInvite', { ...target, duelId: generateId(), oppStudentId: btn.dataset.opp, now: Date.now(), seed: Math.floor(Math.random() * 4294967296) });
+            return;
         } else if (act === 'challenge' || act === 'start') {
             const stage = Number(btn.dataset.stage);
             if (act === 'challenge' && isRisky(pet, stage)) { petView.confirmStage = stage; renderPetModal(); return; }
@@ -1499,6 +1574,9 @@
     };
     const FOE_MOVES = [['草束揮打', '🌾'], ['巨石重拳', '✊'], ['雷射光束', '🔴'], ['暗影爪擊', '🌑'], ['王者衝擊', '💥']];
     const DAMAGE_RATE = .28;
+    const FRIENDLY_DMG = .25;      // 友誼賽受傷只有正式比賽的四分之一
+    const FRIENDLY_CAP = .25;      // 且一場最多損失最大體力的 25%
+    const FRIENDLY_MIN_HP = .4;    // 體力低於 40% 先休息
     const BASIC_ATTACK = .6;    // 普通攻擊威力（技能倍率另計）
 
     function skillName(pet, skill) { return SPECIES[pet.species].skills[skill.lv - 1]; }
@@ -1518,15 +1596,22 @@
     function burnDamage(pet) { return Math.max(2, Math.round(petStats(pet).magic * DAMAGE_RATE * .6)); }
 
     function newBattle(pet, id, stage, seed) {
-        const foe = foeStats(stage);
-        return { id, petId: pet.id, stage, seed, turn: 0, myHp: petHp(pet), startHp: petHp(pet),
-                 foeHp: foe.hp, cd: {}, burn: 0, boost: 0, weaken: 0, over: null, events: [] };
+        return { id, petId: pet.id, stage, seed, turn: 0, myHp: petHp(pet), startHp: petHp(pet), foeHp: foeStats(stage).hp,
+                 cd: {}, burn: 0, boost: 0, weaken: 0, over: null, events: [] };
+    }
+
+    // 友誼賽勝利獎勵：對手比自己強 3 分、差不多 2 分、明顯較弱 1 分
+    function friendlyReward(myLv, oppLv) { const d = oppLv - myLv; return d >= 2 ? 3 : d >= 0 ? 2 : 1; }
+    // 對手資料：關卡怪物或同學的寵物
+    function foeOf(b) {
+        const [mv, fx] = FOE_MOVES[b.stage], s = foeStats(b.stage);
+        return { name: STAGES[b.stage].name, hp: s.hp, power: s.power, agi: s.agi, pick: () => [mv, fx, s.power] };
     }
 
     // 執行一個回合。move: -1 普通攻擊、0~3 技能、'flee' 逃跑。亂數由 seed + 回合決定
     function battleRound(b, pet, move) {
         const rnd = seededRandom(b.seed + b.turn * 7919);
-        const me = petStats(pet), foe = foeStats(b.stage), foeName = STAGES[b.stage].name;
+        const me = petStats(pet), foe = foeOf(b), foeName = foe.name;
         const name = petTitle(pet);
         const events = [];
         const push = (who, fx, text, extra) => events.push({ who, fx, text, myHp: b.myHp, foeHp: b.foeHp, burn: b.burn, weaken: b.weaken, boost: b.boost, ...extra });
@@ -1571,12 +1656,12 @@
         }
 
         if (b.foeHp > 0) {
-            const [foeMove, foeFx] = FOE_MOVES[b.stage];
+            const [foeMove, foeFx, foeAtk] = foe.pick(b.turn);
             const dodge = skill?.evade ? .75 : Math.min(.3, Math.max(.05, .1 + (me.agi - foe.agi) / 150));
             if (skill?.stun && landed && rnd() < skill.stun) push('foe', '💫', `${foeName}麻痺了，無法行動`, { miss: true });
             else if (rnd() < dodge) push('foe', foeFx, `${name} 閃過了${foeMove}`, { miss: true });
             else {
-                let dmg = Math.max(1, Math.round(foe.power * DAMAGE_RATE * (.7 + rnd() * .6)));
+                let dmg = Math.max(1, Math.round(foeAtk * DAMAGE_RATE * (.7 + rnd() * .6)));
                 if (b.weaken > 0) dmg = Math.max(1, Math.round(dmg * .6));
                 if (skill?.shield) dmg = Math.max(1, Math.round(dmg * .3));
                 dmg = Math.min(dmg, b.myHp);
@@ -1620,7 +1705,8 @@
         if (battleShown && battleShown.id === b.id && battleShown.turn === b.turn && body.querySelector('#arena')) return;
         const animate = battleShown && battleShown.id === b.id && b.turn > battleShown.turn && body.querySelector('#arena');
         battleTimers.forEach(clearTimeout); battleTimers = [];
-        const st = STAGES[b.stage];
+        const st = STAGES[b.stage] || {};
+        const F = foeOf(b);
         if (!animate) {
             const side = (id, title, art) => `<div class="w-1/2 flex flex-col items-center">
                 <div class="text-xs font-bold truncate max-w-full">${title}</div>
@@ -1629,15 +1715,15 @@
                 <div id="${id}Status" class="flex flex-wrap justify-center gap-1 min-h-[1.25rem]"></div>
                 <div id="${id}Sprite" class="relative">${art}</div></div>`;
             body.innerHTML = `
-                <div class="flex justify-between text-sm font-bold"><span>第 ${b.stage + 1} 關　${st.name}</span><span id="roundText"></span></div>
+                <div class="flex justify-between text-sm font-bold"><span>第 ${b.stage + 1} 關　${escapeHtml(F.name)}</span><span id="roundText"></span></div>
                 <div id="arena" class="relative rounded-2xl p-3 flex gap-2 overflow-hidden" style="background:linear-gradient(#bae6fd 0 62%,#bbf7d0 62% 100%)">
                     ${side('me', `${escapeHtml(petTitle(pet))} Lv.${petLevel(pet)}`, petSVG({ ...pet, dead: false }, 120))}
-                    ${side('foe', `${st.name} Lv.${st.lv}`, foeSVG(b.stage, 120))}
+                    ${side('foe', `${escapeHtml(F.name)} Lv.${st.lv}`, foeSVG(b.stage, 120))}
                 </div>
                 <div id="battleMsg" class="text-sm text-center font-semibold bg-slate-100 rounded-lg p-2 min-h-[2.75rem]">選擇你的招式！</div>
                 <div id="battleControls" class="space-y-2"></div>`;
         }
-        const maxMe = petStats(pet).hp, maxFoe = foeStats(b.stage).hp;
+        const maxMe = petStats(pet).hp, maxFoe = F.hp;
         let shownMood = null;
         const setHp = (myHp, foeHp) => { syncMood(myHp); setBars(myHp, foeHp); };
         const syncMood = myHp => {
@@ -1709,7 +1795,7 @@
 
     function showBattleControls(s, pet, b, care) {
         const box = document.getElementById('battleControls');
-        const st = STAGES[b.stage];
+        const st = STAGES[b.stage] || {};
         if (b.over) {
             const text = { win: `🏆 勝利！獲得 ${st.reward} 分`, lose: '😢 時間到，落敗了', flee: '🏃 成功逃跑，保住了性命', dead: `👼 ${escapeHtml(petTitle(pet))} 體力歸零，離開了…` }[b.over];
             box.innerHTML = `<p class="text-center text-lg font-black ${b.over === 'win' ? 'text-secondary' : 'text-danger'}">${text}</p>
@@ -1890,6 +1976,521 @@
         petVoice(pet.species, mood, petLevel(pet));
         petReact(mood === 'weak' || mood === 'dying' ? 'droop-shake' : 'happy-hop');
         petSay(MOODS[mood].bubble);
+    }
+    // =====================================================
+    // 友誼賽：同學線上即時對戰（資料放在雲端文件的 duels，雙方各用自己的平板）
+    // =====================================================
+    const DUEL_INVITE_MS = 90000;   // 邀請有效時間
+    const DUEL_TURN_MS = 30000;     // 每回合選招時間
+    function duelAlive(d, now) {
+        if (d.status === 'invite') return now < d.deadline;
+        if (d.status === 'active') return now < d.deadline + DUEL_TURN_MS * 2;
+        return false;
+    }
+    function duelBusy(studentId) {
+        const now = Date.now();
+        return Object.values(state.duels || {}).some(d => d.side.some(x => x.sid === studentId) && duelAlive(d, now));
+    }
+    function duelSide(st, pet) {
+        const t = petStats(pet);
+        return { sid: st.id, pid: pet.id, owner: st.name, name: petTitle(pet), species: pet.species, exp: pet.exp, curve: pet.curve, lv: petLevel(pet),
+                 hp: t.hp, power: t.power, magic: t.magic, agi: t.agi, hp0: petHp(pet), vloss: 0, rloss: 0, cd: {}, burn: 0, burnDmg: 0,
+                 boost: 0, weaken: 0, move: null, idle: 0 };
+    }
+    function duelFinish(data, d, winner, reason, now, settle) {
+        d.status = 'over'; d.over = reason; d.winner = winner; d.ended = now; d.reward = 0;
+        if (!settle) return;
+        d.side.forEach((x, i) => {
+            const st = data.classes.find(c => c.id === d.classId)?.students.find(z => z.id === x.sid);
+            const pet = st?.pets?.find(p => p.id === x.pid);
+            if (pet && !pet.dead) pet.damage = Math.max(0, (pet.damage || 0) + x.rloss);
+            if (st && winner === i) { d.reward = friendlyReward(x.lv, d.side[1 - i].lv); st.bonus = (st.bonus || 0) + d.reward; }
+        });
+    }
+    // 同時出招的一個回合；回傳是否結束
+    function duelRound(d) {
+        const rnd = seededRandom(d.seed + d.turn * 7919);
+        d.turn++;
+        const S = d.side, ev = [];
+        const snap = () => ({ v: [S[0].vloss, S[1].vloss], st: S.map(x => ({ burn: x.burn, boost: x.boost, weaken: x.weaken })) });
+        const push = (who, fx, text, extra) => ev.push({ who, fx, text, ...snap(), ...extra });
+        const roll = base => Math.max(1, Math.round(base * DAMAGE_RATE * (.75 + rnd() * .5)));
+        const hurt = (x, dmg) => {
+            x.vloss = Math.min(x.hp, x.vloss + dmg);
+            const real = Math.max(1, Math.round(dmg * FRIENDLY_DMG));
+            const room = Math.floor(x.hp * FRIENDLY_CAP) - x.rloss, safe = x.hp0 - 1 - x.rloss;
+            x.rloss += Math.max(0, Math.min(real, room, safe));
+        };
+        S.forEach(x => {
+            x.skill = x.move === -1 ? null : BATTLE_SKILLS[x.species][x.move];
+            x.shielded = !!x.skill?.shield; x.evading = !!x.skill?.evade;
+            Object.keys(x.cd).forEach(k => { if (x.cd[k] > 0) x.cd[k]--; });
+            if (x.skill) x.cd[x.move] = x.skill.cd;
+        });
+        const order = S[0].agi === S[1].agi ? (rnd() < .5 ? [0, 1] : [1, 0]) : (S[0].agi > S[1].agi ? [0, 1] : [1, 0]);
+        const stunned = [false, false], acted = [false, false];
+        for (const i of order) {
+            const me = S[i], foe = S[1 - i];
+            if (S.some(x => x.vloss >= x.hp)) break;
+            acted[i] = true;
+            if (stunned[i]) { push(i, '💫', `${me.name} 麻痺了，無法行動`, { miss: true }); continue; }
+            const sk = me.skill, label = sk ? `「${SPECIES[me.species].skills[sk.lv - 1]}」` : '普通攻擊', fx = sk ? sk.icon : '💫';
+            const atk = (sk?.magic ? me.magic : me.power) * (me.boost > 0 ? 1.3 : 1);
+            if (me.boost > 0) me.boost--;
+            const dodge = foe.evading ? .75 : Math.min(.3, Math.max(.05, .1 + (foe.agi - me.agi) / 150));
+            let landed = false;
+            for (let h = 0; h < (sk?.hits || 1) && foe.vloss < foe.hp; h++) {
+                if (rnd() < dodge) { push(i, fx, `${me.name} 使出${label}，被${foe.name}閃開了`, { miss: true, skill: !!sk }); continue; }
+                landed = true;
+                const crit = rnd() < (sk?.crit || .1);
+                let dmg = Math.round(roll(atk * (sk?.mult || BASIC_ATTACK)) * (crit ? 1.5 : 1));
+                if (me.weaken > 0) dmg = Math.max(1, Math.round(dmg * .6));
+                if (foe.shielded) dmg = Math.max(1, Math.round(dmg * .3));
+                hurt(foe, dmg);
+                const gain = Math.min(me.vloss, Math.round(dmg * (sk?.drain || 0) + me.hp * (sk?.heal || 0)));
+                me.vloss -= Math.max(0, gain);
+                push(i, fx, `${me.name} 使出${label}${crit ? '（爆擊！）' : ''}，造成 ${dmg} 傷害${gain > 0 ? `，恢復 ${gain}` : ''}`, { dmg, heal: gain > 0 ? gain : 0, skill: !!sk, crit });
+            }
+            if (landed && sk?.burn) { foe.burn = sk.burn; foe.burnDmg = Math.max(2, Math.round(me.magic * DAMAGE_RATE * .6)); }
+            if (sk?.boost) me.boost = sk.boost;
+            if (landed && sk?.weaken) foe.weaken = sk.weaken;
+            if (landed && sk?.stun && !acted[1 - i] && rnd() < sk.stun) stunned[1 - i] = true;
+        }
+        S.forEach((x, i) => {
+            if (x.burn > 0 && x.vloss < x.hp && S[1 - i].vloss < S[1 - i].hp) {
+                hurt(x, x.burnDmg); x.burn--;
+                push(1 - i, S[1 - i].species === 'leaf' ? '🌱' : '🔥', `${x.name} 受到持續傷害 ${x.burnDmg}${x.burn ? `（還剩 ${x.burn} 回合）` : '（效果結束）'}`, { dmg: x.burnDmg, dot: true });
+            }
+            if (x.weaken > 0) x.weaken--;
+            x.move = null; x.idle = x.idle || 0;
+            delete x.skill; delete x.shielded; delete x.evading;
+        });
+        d.events = ev;
+        const left = S.map(x => (x.hp - x.vloss) / x.hp);
+        if (left[0] <= 0 || left[1] <= 0) return left[0] === left[1] ? [null, 'draw'] : [left[0] > left[1] ? 0 : 1, 'ko'];
+        if (d.turn >= BATTLE_ROUNDS) return left[0] === left[1] ? [null, 'draw'] : [left[0] > left[1] ? 0 : 1, 'time'];
+        return null;
+    }
+    function duelOp(data, op, cls, s) {
+        const a = op.args, now = a.now || 0;
+        if (!cls || !s || !now) return false;
+        const D = data.duels = data.duels || {};
+        Object.keys(D).forEach(k => { const d = D[k]; if (now - (d.ended || d.created) > 15 * 60000 && (d.status === 'over' || now - d.created > 30 * 60000)) delete D[k]; });
+        const live = (sid, except) => Object.values(D).some(d => d.id !== except && d.side.some(x => x.sid === sid) && duelAlive(d, now));
+        const okPet = p => p && !p.dead && petLevel(p) > 0 && petHp(p) >= petStats(p).hp * FRIENDLY_MIN_HP;
+        if (op.type === 'duelInvite') {
+            const pet = s.pets?.find(p => p.id === a.petId), rival = cls.students.find(x => x.id === a.oppStudentId);
+            if (!okPet(pet) || !rival || rival.id === s.id || D[a.duelId]) return false;
+            if ((s.battle && !s.battle.over) || live(s.id) || live(rival.id)) return false;
+            if (!(rival.pets || []).some(p => !p.dead && petLevel(p) > 0)) return false;
+            D[a.duelId] = { id: a.duelId, classId: cls.id, status: 'invite', created: now, deadline: now + DUEL_INVITE_MS, seed: a.seed, turn: 0,
+                            side: [duelSide(s, pet), { sid: rival.id, owner: rival.name }], events: [], over: null, winner: null, reward: 0 };
+            return true;
+        }
+        const d = D[a.duelId];
+        if (!d) return false;
+        const idx = d.side.findIndex(x => x.sid === s.id);
+        if (idx < 0) return false;
+        const stOf = i => cls.students.find(z => z.id === d.side[i].sid);
+        const petOf = i => stOf(i)?.pets?.find(p => p.id === d.side[i].pid);
+        if (op.type === 'duelCancel') {
+            if (d.status !== 'invite' || (idx !== 0 && now < d.deadline)) return false;
+            duelFinish(data, d, null, now >= d.deadline ? 'expired' : 'cancelled', now, false);
+            return true;
+        }
+        if (op.type === 'duelRespond') {
+            if (d.status !== 'invite' || idx !== 1 || now >= d.deadline) return false;
+            if (!a.accept) { duelFinish(data, d, null, 'declined', now, false); return true; }
+            const mine = s.pets?.find(p => p.id === a.petId);
+            if (!okPet(mine) || !okPet(petOf(0)) || (s.battle && !s.battle.over)) return false;
+            d.side[1] = duelSide(s, mine);
+            d.side[0] = duelSide(stOf(0), petOf(0));
+            d.status = 'active'; d.turn = 0; d.deadline = now + DUEL_TURN_MS;
+            return true;
+        }
+        if (d.status !== 'active' || a.turn !== d.turn) return false;
+        let res = null;
+        if (op.type === 'duelMove') {
+            const me = d.side[idx];
+            if (me.move !== null) return false;
+            if (a.move === 'flee') { duelFinish(data, d, 1 - idx, 'concede', now, true); return true; }
+            const sk = a.move === -1 ? null : BATTLE_SKILLS[me.species][a.move];
+            if (a.move !== -1 && (!sk || me.lv < sk.lv || (me.cd[a.move] || 0) > 0)) return false;
+            me.move = a.move; me.idle = 0;
+            if (d.side.some(x => x.move === null)) return true;
+            res = duelRound(d);
+        } else {   // duelTick：時間到，沒出招的自動普通攻擊；連續三回合沒反應視為離開
+            if (now < d.deadline) return false;
+            if (now >= d.deadline + DUEL_TURN_MS * 2) { duelFinish(data, d, null, 'abandon', now, false); return true; }
+            d.side.forEach(x => { if (x.move === null) { x.move = -1; x.idle = (x.idle || 0) + 1; } });
+            if (d.side.some(x => x.idle >= 3)) { duelFinish(data, d, null, 'abandon', now, false); return true; }
+            res = duelRound(d);
+        }
+        if (res) duelFinish(data, d, res[0], res[1], now, true);
+        else d.deadline = now + DUEL_TURN_MS;
+        return true;
+    }
+
+    // ---------- 畫面 ----------
+    let duelDismissed = new Set(), duelShown = null, duelTimers = [], duelTickAt = {}, duelSeenInvite = null, duelSig = '';
+    function myDuel() {
+        if (state.isTeacher || !state.loggedInStudentId) return null;
+        const now = Date.now();
+        return Object.values(state.duels || {}).filter(d => d.side.some(x => x.sid === state.loggedInStudentId) && !duelDismissed.has(d.id)
+            && (d.status !== 'over' || now - d.ended < 10 * 60000)).sort((x, y) => y.created - x.created)[0] || null;
+    }
+    function duelLayer() {
+        let el = document.getElementById('duelLayer');
+        if (!el) {
+            el = document.createElement('div');
+            el.id = 'duelLayer';
+            el.className = 'hidden fixed inset-0 z-[2000] bg-slate-900/70 flex items-center justify-center p-3';
+            document.body.appendChild(el);
+            el.addEventListener('click', duelClick);
+        }
+        return el;
+    }
+    function duelSend(type, args, silent) {
+        const op = { id: generateId(), type, args: { ...args, now: Date.now() } };
+        if (!applyOp(snapshotOfState(), op)) { if (!silent) showToast('目前無法執行這個動作', 'error'); return false; }
+        writeQueue([...readQueue(), op]); rebuildView(); flush();
+        return true;
+    }
+    function duelClick(e) {
+        const btn = e.target.closest('[data-d]');
+        if (!btn || btn.disabled) return;
+        const d = myDuel(); if (!d) return;
+        const base = { classId: d.classId, studentId: state.loggedInStudentId, duelId: d.id };
+        const k = btn.dataset.d;
+        audio();
+        if (k === 'accept') {
+            const sel = document.getElementById('duelPetSel');
+            if (duelSend('duelRespond', { ...base, accept: true, petId: sel?.value })) playSound('start');
+        } else if (k === 'decline') duelSend('duelRespond', { ...base, accept: false });
+        else if (k === 'cancel') duelSend('duelCancel', base);
+        else if (k === 'move') { playSound('click'); duelSend('duelMove', { ...base, turn: d.turn, move: btn.dataset.m === 'flee' ? 'flee' : Number(btn.dataset.m) }); }
+        else if (k === 'close') { duelDismissed.add(d.id); duelShown = null; duelSig = ''; duelRender(); }
+    }
+    const DUEL_OVER = { declined: '對方婉拒了邀請', cancelled: '邀請已取消', expired: '邀請逾時，對方沒有回應', abandon: '雙方太久沒操作，對戰取消（不影響體力與分數）' };
+    function duelStatusTags(x) {
+        const tag = t => `<span class="text-[11px] font-bold bg-white border border-orange-300 text-orange-700 rounded-full px-2">${t}</span>`;
+        return (x.burn > 0 ? tag(`🔥 持續傷害 剩 ${x.burn} 回合`) : '') + (x.weaken > 0 ? tag(`🔻 攻擊下降 剩 ${x.weaken} 回合`) : '') + (x.boost > 0 ? tag(`🔺 攻擊提升 剩 ${x.boost} 回合`) : '');
+    }
+    function duelRender() {
+        const el = duelLayer();
+        const d = myDuel();
+        if (!d) { el.classList.add('hidden'); duelShown = null; duelSig = ''; return; }
+        const now = Date.now();
+        const mi = d.side.findIndex(x => x.sid === state.loggedInStudentId), me = d.side[mi], foe = d.side[1 - mi];
+        el.classList.remove('hidden');
+        const card = inner => `<div class="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[96vh] overflow-y-auto p-4 space-y-3">${inner}</div>`;
+        const sig = JSON.stringify([d.id, d.status, d.turn, me.move, foe.move, d.over, d.deadline < now && d.status === 'invite']);
+        if (sig === duelSig) return;
+        const prevShown = duelShown;
+        duelSig = sig;
+        duelTimers.forEach(clearTimeout); duelTimers = [];
+
+        if (d.status === 'invite') {
+            if (mi === 0) {
+                el.innerHTML = card(`<h3 class="text-lg font-black text-center">⚔️ 友誼賽邀請已送出</h3>
+                    <p class="text-center text-slate-600">等待 <b>${escapeHtml(foe.owner)}</b> 在自己的平板上按「接受」…</p>
+                    <p class="text-center text-3xl font-black text-primary" id="duelTimer"></p>
+                    <button data-d="cancel" class="w-full py-2 rounded-lg border-2 border-slate-300 font-bold text-slate-600">取消邀請</button>`);
+            } else {
+                const cls = state.classes.find(c => c.id === d.classId), st = cls?.students.find(z => z.id === state.loggedInStudentId);
+                const pets = (st?.pets || []).filter(p => !p.dead && petLevel(p) > 0);
+                const opts = pets.map(p => `<option value="${p.id}" ${petHp(p) < petStats(p).hp * FRIENDLY_MIN_HP ? 'disabled' : ''}>${escapeHtml(petTitle(p))}　Lv.${petLevel(p)}　體力 ${petHp(p)}/${petStats(p).hp}${petHp(p) < petStats(p).hp * FRIENDLY_MIN_HP ? '（太累）' : ''}</option>`).join('');
+                const fit = pets.some(p => petHp(p) >= petStats(p).hp * FRIENDLY_MIN_HP);
+                el.innerHTML = card(`<h3 class="text-lg font-black text-center">⚔️ ${escapeHtml(foe.owner)} 邀請你友誼對戰！</h3>
+                    <div class="flex justify-center">${petSVG({ species: foe.species, exp: foe.exp, curve: foe.curve }, 100)}</div>
+                    <p class="text-center text-slate-600">對方的 ${escapeHtml(foe.name)}（Lv.${foe.lv}）。免報名費、受傷很輕、不會死亡，贏了得 1～3 分。</p>
+                    ${fit ? `<label class="block text-sm font-bold">選一隻寵物出戰<select id="duelPetSel" class="w-full border rounded-lg p-2 mt-1">${opts}</select></label>`
+                          : '<p class="text-center text-danger font-bold">你沒有體力足夠的寵物（需要 40% 以上），先餵食再來吧</p>'}
+                    <p class="text-center text-2xl font-black text-primary" id="duelTimer"></p>
+                    <div class="flex gap-2"><button data-d="decline" class="flex-1 py-2 rounded-lg border-2 border-slate-300 font-bold">婉拒</button>
+                    <button data-d="accept" ${fit ? '' : 'disabled'} class="flex-1 py-2 rounded-lg bg-teal-600 text-white font-bold disabled:bg-slate-300">✅ 接受</button></div>`);
+                if (duelSeenInvite !== d.id) { duelSeenInvite = d.id; playSound('start'); showToast(`${foe.owner} 邀請你友誼對戰！`, 'success'); }
+            }
+            duelShown = null;
+            return;
+        }
+        if (d.status === 'over' && DUEL_OVER[d.over]) {
+            el.innerHTML = card(`<h3 class="text-lg font-black text-center">⚔️ 友誼賽</h3><p class="text-center text-slate-600">${DUEL_OVER[d.over]}</p>
+                <button data-d="close" class="w-full py-2 bg-primary text-white rounded-lg font-bold">關閉</button>`);
+            duelShown = null;
+            return;
+        }
+        // 對戰畫面
+        const sideHtml = (x, key) => `<div class="w-1/2 flex flex-col items-center">
+            <div class="text-xs font-bold truncate max-w-full">${escapeHtml(x.owner)} 的 ${escapeHtml(x.name)} Lv.${x.lv}</div>
+            <div class="w-full h-3 bg-white rounded-full overflow-hidden border"><div id="d${key}Bar" class="h-full bg-red-500 transition-all duration-500" style="width:100%"></div></div>
+            <div id="d${key}Hp" class="text-[11px] text-slate-600"></div>
+            <div id="d${key}Status" class="flex flex-wrap justify-center gap-1 min-h-[1.25rem]"></div>
+            <div id="d${key}Sprite" class="relative">${petSVG({ species: x.species, exp: x.exp, curve: x.curve, dead: false }, 110)}</div></div>`;
+        el.innerHTML = card(`<div class="flex justify-between text-sm font-bold"><span>🤝 友誼賽</span><span id="duelRound"></span></div>
+            <div id="duelArena" class="relative rounded-2xl p-3 flex gap-2 overflow-hidden" style="background:linear-gradient(#bae6fd 0 62%,#bbf7d0 62% 100%)">${sideHtml(me, 'me')}${sideHtml(foe, 'foe')}</div>
+            <div id="duelMsg" class="text-sm text-center font-semibold bg-slate-100 rounded-lg p-2 min-h-[2.75rem]"></div>
+            <div id="duelTimerBox" class="hidden"><div class="h-2 bg-slate-200 rounded-full overflow-hidden"><div id="duelTimerBar" class="h-full bg-amber-500" style="width:100%"></div></div><div id="duelTimer" class="text-center text-xs text-slate-500"></div></div>
+            <div id="duelControls" class="space-y-2"></div>`);
+        const setBars = (v, st) => [[me, mi, 'me'], [foe, 1 - mi, 'foe']].forEach(([x, i, k]) => {
+            const left = Math.max(0, x.hp - v[i]);
+            document.getElementById(`d${k}Bar`).style.width = (left / x.hp * 100) + '%';
+            document.getElementById(`d${k}Hp`).textContent = `比賽體力 ${left} / ${x.hp}`;
+            document.getElementById(`d${k}Status`).innerHTML = duelStatusTags(st[i]);
+        });
+        const showLog = lines => { if (lines.length) document.getElementById('duelMsg').innerHTML = lines.map(ev => `<div>${escapeHtml(ev.text)}</div>`).join(''); };
+        const last = d.events?.[d.events.length - 1];
+        const cur = () => setBars(last ? last.v : [d.side[0].vloss, d.side[1].vloss], last ? last.st : d.side);
+        const finish = () => {
+            const v = [d.side[0].vloss, d.side[1].vloss];
+            setBars(v, d.side);
+            document.getElementById('duelRound').textContent = d.status === 'over' ? '比賽結束' : `回合 ${d.turn + 1} / ${BATTLE_ROUNDS}`;
+            if (d.events?.length) showLog(d.events);
+            duelControls(d, mi, me, foe);
+        };
+        const animate = prevShown && prevShown.id === d.id && d.turn > prevShown.turn && d.events?.length;
+        duelShown = { id: d.id, turn: d.turn, v: [d.side[0].vloss, d.side[1].vloss], st: d.side.map(x => ({ burn: x.burn, boost: x.boost, weaken: x.weaken })) };
+        if (!animate) { if (d.events?.length && d.turn > 0) cur(); finish(); return; }
+        setBars(prevShown.v || [0, 0], prevShown.st || d.side.map(() => ({})));
+        document.getElementById('duelControls').innerHTML = '<p class="text-center text-slate-400 text-sm py-3">戰鬥中…</p>';
+        d.events.forEach((evn, i) => duelTimers.push(setTimeout(() => {
+            if (!document.getElementById('duelArena')) return;
+            const mine = evn.who === mi;
+            const from = document.getElementById(mine ? 'dmeSprite' : 'dfoeSprite'), to = document.getElementById(mine ? 'dfoeSprite' : 'dmeSprite');
+            showLog(d.events.slice(0, i + 1));
+            from.classList.remove('lunge-me', 'lunge-foe'); void from.offsetWidth; from.classList.add(mine ? 'lunge-me' : 'lunge-foe');
+            const f = document.createElement('div');
+            f.className = 'battle-float ' + (mine ? 'text-orange-600' : 'text-red-600');
+            f.textContent = evn.miss ? `${evn.fx} 沒打中` : evn.dmg ? `${evn.fx} -${evn.dmg}` : evn.fx;
+            to.appendChild(f); setTimeout(() => f.remove(), 900);
+            if (evn.dot) playSound('burn');
+            else if (evn.miss) playSound('miss');
+            else if (mine) { playSound(evn.skill ? 'skill' : 'basic'); setTimeout(() => playSound(evn.crit ? 'crit' : 'hit'), 220); }
+            else { playSound('hurt'); setTimeout(() => petVoice(me.species, 'hurt', me.lv), 150); }
+            setBars(evn.v, evn.st);
+        }, i * 900)));
+        duelTimers.push(setTimeout(() => {
+            if (!document.getElementById('duelArena')) return;
+            finish();
+            if (d.status === 'over' && d.winner !== undefined) {
+                const won = d.winner === mi;
+                playSound(won ? 'win' : 'lose');
+                if (d.winner !== null) setTimeout(() => petVoice(me.species, won ? 'cheer' : 'dying', me.lv), 500);
+            }
+        }, d.events.length * 900));
+    }
+    function duelControls(d, mi, me, foe) {
+        const box = document.getElementById('duelControls');
+        if (d.status === 'over') {
+            const won = d.winner === mi;
+            const why = { ko: '比賽體力打光了', time: '12 回合用完，比剩餘體力比例', concede: won ? '對手認輸了' : '你認輸了', draw: '平手' }[d.over] || '';
+            const title = d.winner === null ? '🤝 平手！' : won ? `🏆 你贏了！獲得 ${d.reward} 分` : '😢 這次輸了，再切磋一次吧！';
+            box.innerHTML = `<p class="text-center text-lg font-black ${won ? 'text-secondary' : 'text-slate-600'}">${title}</p>
+                <p class="text-center text-xs text-slate-500">${why}。真實體力只扣了 ${me.rloss}（最多 25%），不會死亡。</p>
+                <button data-d="close" class="w-full py-2 bg-primary text-white rounded-lg font-bold">回到畫面（可餵食恢復體力）</button>`;
+            return;
+        }
+        if (me.move !== null) { box.innerHTML = '<p class="text-center text-slate-500 py-3">已出招，等待對手…</p>'; return; }
+        const skills = BATTLE_SKILLS[me.species].map((k, i) => ({ k, i })).filter(({ k }) => me.lv >= k.lv);
+        const maxDmg = k => Math.round(Math.max(1, Math.round((k?.magic ? me.magic : me.power) * (me.boost > 0 ? 1.3 : 1) * (k?.mult || BASIC_ATTACK) * DAMAGE_RATE * 1.25)) * 1.5);
+        const btn = (m, icon, title, desc, dis, k) => `<button data-d="move" data-m="${m}" ${dis ? 'disabled' : ''} class="border-2 border-indigo-200 bg-indigo-50 rounded-xl p-2 text-left disabled:opacity-40">
+            <div class="text-sm font-bold">${icon} ${title}</div><div class="text-xs font-bold text-orange-600">最高傷害 ${maxDmg(k)}${k?.hits ? ` ×${k.hits}` : ''}</div><div class="text-[11px] text-slate-500">${desc}</div></button>`;
+        box.innerHTML = `<p class="text-center text-xs ${foe.move !== null ? 'text-emerald-600 font-bold' : 'text-slate-500'}">${foe.move !== null ? '對手已出招，就等你了！' : '對手思考中…'}　雙方同時出招，速度快的先攻擊</p>
+            <div class="grid grid-cols-2 gap-2">${btn(-1, '👊', '普通攻擊', '隨時可用', false, null)}
+            ${skills.map(({ k, i }) => btn(i, k.icon, SPECIES[me.species].skills[k.lv - 1], me.cd[i] > 0 ? `冷卻中，再 ${me.cd[i]} 回合` : k.desc, me.cd[i] > 0, k)).join('')}</div>
+            <button data-d="move" data-m="flee" class="w-full py-2 rounded-lg border-2 border-slate-300 font-bold text-slate-600">🏳️ 認輸（結束友誼賽）</button>`;
+    }
+    // 倒數與逾時處理：每秒檢查一次
+    setInterval(() => {
+        const d = myDuel();
+        if (!d) return;
+        const now = Date.now(), left = Math.max(0, d.deadline - now);
+        const t = document.getElementById('duelTimer');
+        if (t) t.textContent = d.status === 'invite' ? `${Math.ceil(left / 1000)} 秒` : `剩 ${Math.ceil(left / 1000)} 秒`;
+        const box = document.getElementById('duelTimerBox');
+        if (box && d.status === 'active') {
+            box.classList.remove('hidden');
+            document.getElementById('duelTimerBar').style.width = (left / DUEL_TURN_MS * 100) + '%';
+        }
+        const key = d.id + ':' + d.turn + ':' + d.status;
+        if (now >= d.deadline + 300 && (d.status === 'invite' || d.status === 'active') && !(now - (duelTickAt[key] || 0) < 3000)) {
+            duelTickAt[key] = now;
+            const base = { classId: d.classId, studentId: state.loggedInStudentId, duelId: d.id };
+            if (d.status === 'invite') duelSend('duelCancel', base, true); else duelSend('duelTick', { ...base, turn: d.turn }, true);
+        }
+        duelRender();
+    }, 1000);
+    // =====================================================
+    // 兌換商店：老師上架實物獎品（照片或 emoji、點數、數量），學生可查看
+    // =====================================================
+    const SHOP_MAX_ITEMS = 24;
+    function shopItems() { return state.shop || []; }
+    function shopOp(data, op) {
+        const a = op.args;
+        data.shop = data.shop || [];
+        if (op.type === 'shopDelete') { data.shop = data.shop.filter(x => x.id !== a.itemId); return true; }
+        const it = a.item || {};
+        const cost = Number(it.cost), stock = it.stock === null ? null : Number(it.stock);
+        if (!it.id || !String(it.name || '').trim() || String(it.name).length > 20) return false;
+        if (!Number.isInteger(cost) || cost < 1 || cost > 9999) return false;
+        if (stock !== null && (!Number.isInteger(stock) || stock < 0 || stock > 999)) return false;
+        if (it.img && !(typeof it.img === 'string' && it.img.startsWith('data:image/') && it.img.length < 80000)) return false;
+        const clean = { id: it.id, name: String(it.name).trim(), emoji: String(it.emoji || '').slice(0, 4), img: it.img || null, cost, stock };
+        const i = data.shop.findIndex(x => x.id === clean.id);
+        if (i >= 0) data.shop[i] = clean;
+        else if (data.shop.length < SHOP_MAX_ITEMS) data.shop.push(clean);
+        else return false;
+        return true;
+    }
+    const EMOJI_HINTS = [
+        ['橡皮擦', '🧽'], ['彩色筆|蠟筆|色鉛筆', '🖍️'], ['鉛筆', '✏️'], ['原子筆|鋼筆|筆', '🖊️'], ['筆記本|本子|作業簿|簿', '📓'], ['書籤', '🔖'], ['書|漫畫|繪本', '📚'],
+        ['尺', '📏'], ['剪刀', '✂️'], ['膠帶|膠水|黏', '📎'], ['迴紋針|夾', '📎'], ['資料夾|文件', '📁'], ['書包|背包', '🎒'], ['水壺|水瓶|杯', '🥛'], ['調色|水彩|畫|美術', '🎨'],
+        ['貼紙|印章|徽章', '🌟'], ['糖|軟糖|棒棒糖', '🍬'], ['巧克力', '🍫'], ['餅乾|薯片|洋芋片', '🍪'], ['爆米花|零食|點心', '🍿'], ['蛋糕|布丁|甜點', '🍰'], ['冰淇淋|冰棒|冰', '🍦'],
+        ['果汁|飲料|汽水|奶茶|可樂|手搖', '🥤'], ['蘋果|水果', '🍎'], ['披薩|比薩', '🍕'], ['雞|炸', '🍗'], ['便當|飯|餐', '🍱'], ['麵包|吐司', '🍞'],
+        ['玩具|公仔|娃娃|布偶|熊', '🧸'], ['球', '⚽'], ['遊戲|電動|switch', '🎮'], ['電影|影片', '🎬'], ['撲克|牌|桌遊', '🃏'], ['氣球|派對', '🎈'], ['車', '🚗'], ['積木|拼圖', '🧩'],
+        ['免作業|免寫|作業|免考', '📝'], ['座位|位子|選位', '💺'], ['小老師|老師|幫手', '🎓'], ['獎狀|證書|獎牌|獎盃', '🏆'], ['錢|紅包|代幣', '💰'], ['花|盆栽', '🌸'], ['音樂|唱歌|耳機', '🎧'],
+        ['手電筒|燈', '🔦'], ['鑰匙圈|吊飾', '🔑'], ['帽', '🎩'], ['眼鏡', '👓'], ['手錶|時鐘', '⌚'], ['相機|拍照', '📷'], ['電腦|平板', '💻'], ['電話|手機', '📱']
+    ];
+    function guessEmoji(name) {
+        const t = String(name || '').toLowerCase();
+        for (const [keys, em] of EMOJI_HINTS) if (keys.split('|').some(k => t.includes(k))) return em;
+        return '🎁';
+    }
+    let shopForm = null;   // 老師正在編輯的商品
+    function shopThumb(it, size) {
+        return it.img ? `<img src="${it.img}" alt="" style="width:${size}px;height:${size}px;object-fit:cover" class="rounded-lg">`
+                      : `<div style="width:${size}px;height:${size}px;font-size:${Math.round(size * .6)}px" class="flex items-center justify-center bg-amber-50 rounded-lg">${escapeHtml(it.emoji || '🎁')}</div>`;
+    }
+    function openShopModal() {
+        shopForm = null;
+        shopRender(true);
+        openModal('shopModal');
+    }
+    function shopRender(full) {
+        const body = document.getElementById('shopBody');
+        if (!body) return;
+        const list = shopItems();
+        const me = !state.isTeacher && state.loggedInStudentId ? findStudent(state, state.currentClassId, state.loggedInStudentId) : null;
+        const cards = list.map(it => {
+            const out = it.stock !== null && it.stock <= 0;
+            const gap = me ? it.cost - (me.score || 0) : 0;
+            return `<div class="border rounded-xl p-2 flex flex-col items-center text-center ${out ? 'opacity-50' : ''}">
+                ${shopThumb(it, 84)}
+                <div class="font-bold text-sm mt-1 break-all">${escapeHtml(it.name)}</div>
+                <div class="text-amber-600 font-black">${it.cost} 分</div>
+                <div class="text-[11px] ${out ? 'text-danger font-bold' : 'text-slate-500'}">${out ? '已兌完' : it.stock === null ? '數量不限' : `剩 ${it.stock} 個`}</div>
+                ${me && !out ? `<div class="text-[11px] font-bold ${gap <= 0 ? 'text-secondary' : 'text-slate-400'}">${gap <= 0 ? '✅ 分數夠了' : `還差 ${gap} 分`}</div>` : ''}
+                ${state.isTeacher ? `<div class="flex gap-1 mt-1"><button data-shop="edit" data-id="${it.id}" class="text-xs px-2 py-1 rounded bg-slate-100">編輯</button><button data-shop="del" data-id="${it.id}" class="text-xs px-2 py-1 rounded bg-red-50 text-danger">刪除</button></div>` : ''}
+            </div>`;
+        }).join('');
+        const head = me ? `<p class="text-center text-sm text-slate-600">你的總分：<b class="text-primary">${me.score}</b>　（想兌換請告訴老師）</p>` : '';
+        const form = state.isTeacher ? shopFormHtml() : '';
+        if (full || !body.querySelector('#shopList')) body.innerHTML = `${head}<div id="shopList" class="grid grid-cols-2 sm:grid-cols-3 gap-3"></div>
+            ${list.length ? '' : '<p id="shopEmpty" class="text-center text-slate-400 py-6">商店還沒有商品</p>'}<div id="shopFormBox">${form}</div>`;
+        const box = body.querySelector('#shopList'); if (box) box.innerHTML = cards;
+        const em = body.querySelector('#shopEmpty'); if (em) em.style.display = list.length ? 'none' : '';
+        if (full) { const fb = body.querySelector('#shopFormBox'); if (fb) fb.innerHTML = form; }
+    }
+    function shopFormHtml() {
+        const f = shopForm || { id: '', name: '', emoji: '🎁', cost: 10, stock: 5, img: null };
+        return `<div class="border-t pt-3 space-y-2"><h4 class="font-bold text-sm">${f.id ? '✏️ 編輯商品' : '➕ 新增商品'}</h4>
+            <div class="flex gap-2 items-center"><div id="shopPrev">${shopThumb(f, 64)}</div>
+                <div class="flex-grow space-y-1">
+                    <label class="block text-xs px-3 py-2 rounded-lg bg-indigo-50 text-primary font-bold text-center cursor-pointer">📷 上傳照片<input id="shopImg" type="file" accept="image/*" class="hidden"></label>
+                    <div id="shopPasteBox" contenteditable="true" data-ph="📋 點這裡再貼上照片（Ctrl+V，或長按→貼上）" class="w-full text-xs px-3 py-2 rounded-lg border-2 border-dashed border-slate-300 text-slate-500 text-center min-h-[2.2rem]"></div>
+                    <button id="shopRmImg" data-shop="noimg" class="${f.img ? '' : 'hidden'} w-full text-xs px-3 py-1 rounded-lg bg-slate-100">✕ 移除照片</button></div></div>
+            <div class="flex gap-2"><input id="shopEmoji" value="${escapeHtml(f.emoji)}" maxlength="4" class="w-16 text-center text-xl border rounded-lg p-1" aria-label="emoji">
+                <input id="shopName" value="${escapeHtml(f.name)}" maxlength="20" placeholder="商品名稱（例如：橡皮擦）" class="flex-grow border rounded-lg p-2"></div>
+            <div class="flex gap-2 items-center text-sm"><label class="flex items-center gap-1">需要 <input id="shopCost" type="text" inputmode="numeric" value="${f.cost}" class="w-16 border rounded-lg p-2 text-center font-bold"> 分</label>
+                <label class="flex items-center gap-1">數量 <input id="shopStock" type="text" inputmode="numeric" value="${f.stock === null ? '' : f.stock}" placeholder="不限" class="w-16 border rounded-lg p-2 text-center font-bold"></label></div>
+            <p class="text-[11px] text-slate-500">數量留空＝不限量。照片可上傳或直接貼上，會自動縮小。沒放照片時，系統會依商品名稱自動挑 emoji（也能自己改）。</p>
+            <div class="flex gap-2">${f.id ? '<button data-shop="cancel" class="flex-1 py-2 rounded-lg border border-slate-300">取消編輯</button>' : ''}
+                <button data-shop="save" class="flex-1 py-2 rounded-lg bg-primary text-white font-bold">${f.id ? '儲存修改' : '上架商品'}</button></div></div>`;
+    }
+    function shopReadForm() {
+        const f = shopForm || (shopForm = { id: '', img: null });
+        f.name = document.getElementById('shopName').value.trim();
+        f.emoji = document.getElementById('shopEmoji').value.trim() || '🎁';
+        if (!f.img && (!f.emojiTouched) ) f.emoji = guessEmoji(f.name);
+        f.cost = parseInt(document.getElementById('shopCost').value.replace(/[^\d]/g, '')) || 0;
+        const st = document.getElementById('shopStock').value.replace(/[^\d]/g, '');
+        f.stock = st === '' ? null : parseInt(st);
+        return f;
+    }
+    function shopClick(e) {
+        const img = e.target.closest('#shopImg');
+        const b = e.target.closest('[data-shop]');
+        if (!b) return;
+        const k = b.dataset.shop;
+        if (k === 'edit') { shopForm = { ...shopItems().find(x => x.id === b.dataset.id), emojiTouched: true }; shopRender(true); document.getElementById('shopBody').scrollTop = 99999; }
+        else if (k === 'cancel') { shopForm = null; shopRender(true); }
+        else if (k === 'del') { if (b.dataset.sure === '1') { commit('shopDelete', { itemId: b.dataset.id }); shopForm = null; } else { b.dataset.sure = '1'; b.textContent = '確定刪除？'; setTimeout(() => { b.dataset.sure = ''; b.textContent = '刪除'; }, 3000); } }
+        else if (k === 'noimg') { shopReadForm().img = null; shopForm.emojiTouched = false; shopNameInput(); shopPrevRefresh(); }
+        else if (k === 'save') {
+            const f = shopReadForm();
+            if (!f.name) { showToast('請輸入商品名稱', 'error'); return; }
+            if (f.cost < 1) { showToast('點數要大於 0', 'error'); return; }
+            if (commit('shopSave', { item: { id: f.id || generateId(), name: f.name, emoji: f.emoji, img: f.img || null, cost: f.cost, stock: f.stock } })) {
+                showToast('商品已儲存', 'success'); shopForm = null; shopRender(true);
+            }
+        }
+    }
+    function shopPasteFile(e) {
+        const items = [...(e.clipboardData?.items || [])];
+        const it = items.find(x => x.type && x.type.startsWith('image/'));
+        if (!it) return false;
+        e.preventDefault();
+        shopPickImage(it.getAsFile());
+        const box = document.getElementById('shopPasteBox'); if (box) box.textContent = '';
+        showToast('已貼上照片', 'success');
+        return true;
+    }
+    function shopPrevRefresh() {
+        document.getElementById('shopPrev').innerHTML = shopThumb(shopForm, 64);
+        const r = document.getElementById('shopRmImg'); if (r) r.classList.toggle('hidden', !shopForm.img);
+    }
+    function shopNameInput() {
+        const f = shopForm || (shopForm = { id: '', img: null });
+        if (f.emojiTouched || f.img) return;
+        const em = guessEmoji(document.getElementById('shopName').value);
+        document.getElementById('shopEmoji').value = em; f.emoji = em;
+        document.getElementById('shopPrev').innerHTML = shopThumb(shopReadForm(), 64);
+    }
+    function shopPickImage(file) {
+        if (!file) return;
+        const r = new FileReader();
+        r.onload = () => {
+            const im = new Image();
+            im.onload = () => {
+                const S = 220, k = Math.min(1, S / Math.max(im.width, im.height));
+                const c = document.createElement('canvas');
+                c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k));
+                const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height);
+                shopReadForm().img = c.toDataURL('image/jpeg', .72);
+                shopPrevRefresh();
+            };
+            im.onerror = () => showToast('這個檔案無法當作照片使用', 'error');
+            im.src = r.result;
+        };
+        r.readAsDataURL(file);
+    }
+    // 老師兌換時，可以直接從商店挑商品（自動帶入名稱與點數、扣庫存）
+    function fillRedeemSelect() {
+        const sel = document.getElementById('redeemItemSel'); if (!sel) return;
+        const keep = sel.value;
+        sel.innerHTML = '<option value="">自訂物品（手動輸入）</option>' + shopItems().map(it => {
+            const out = it.stock !== null && it.stock <= 0;
+            return `<option value="${it.id}" ${out ? 'disabled' : ''}>${escapeHtml((it.emoji || '') + ' ' + it.name)}　${it.cost} 分${out ? '（已兌完）' : it.stock === null ? '' : `（剩 ${it.stock}）`}</option>`;
+        }).join('');
+        sel.value = shopItems().some(x => x.id === keep) ? keep : '';
+        redeemPick();
+    }
+    function redeemPick() {
+        const sel = document.getElementById('redeemItemSel'); if (!sel) return;
+        const it = shopItems().find(x => x.id === sel.value);
+        const n = document.getElementById('redeemName'), c = document.getElementById('redeemCost');
+        n.readOnly = c.readOnly = !!it;
+        if (it) { n.value = it.name; c.value = it.cost; }
     }
     // =====================================================
     // 初始化
@@ -2208,12 +2809,37 @@
             addPoints(targetId, sign * n, reason);
             closeAllModals();
         };
+        document.getElementById('btnRedeem').addEventListener('click', () => {
+            const cur = getCurrentClass();
+            const id = document.getElementById('targetStudentId').value;
+            const student = cur?.students.find(s => s.id === id);
+            if (!student) return;
+            const cost = parseInt(document.getElementById('redeemCost').value.replace(/[^\d]/g, '')) || 0;
+            const name = document.getElementById('redeemName').value.trim() || '獎品';
+            if (cost <= 0) { showToast('請輸入大於 0 的分數', 'error'); return; }
+            if (cost > student.score) { showToast(`總分只有 ${student.score}，不夠兌換 ${cost} 分`, 'error'); return; }
+            const itemId = document.getElementById('redeemItemSel').value || undefined;
+            if (itemId) { const it = shopItems().find(x => x.id === itemId); if (!it || (it.stock !== null && it.stock <= 0)) { showToast('這個商品已兌完', 'error'); return; } }
+            if (commit('redeemItem', { classId: cur.id, studentId: id, cost, name, itemId, ts: Date.now() })) {
+                showToast(`${escapeHtml(student.name)} 兌換「${escapeHtml(name)}」，扣 ${cost} 分（寵物分數不受影響）`, 'success');
+                document.getElementById('redeemName').value = '';
+                fillRedeemSelect();
+                renderPointHistoryList(findStudent(state, cur.id, id) || student);
+            }
+        });
         document.getElementById('btnCustomPlus').addEventListener('click', () => customPoints(1));
         document.getElementById('btnCustomMinus').addEventListener('click', () => customPoints(-1));
         document.getElementById('pointHistoryList').addEventListener('click', handleHistoryClick);
 
         document.getElementById('petBody').addEventListener('click', handlePetClick);
         document.getElementById('myPetBtn').addEventListener('click', () => openPetModal(state.loggedInStudentId));
+        document.getElementById('shopBtnStudent').addEventListener('click', openShopModal);
+        document.getElementById('shopBtnTeacher').addEventListener('click', openShopModal);
+        document.getElementById('shopBody').addEventListener('click', shopClick);
+        document.getElementById('shopBody').addEventListener('paste', shopPasteFile);
+        document.addEventListener('paste', e => { if (!document.getElementById('shopModal').classList.contains('hidden') && state.isTeacher) shopPasteFile(e); });
+        document.getElementById('shopBody').addEventListener('input', e => { if (e.target.id === 'shopName') shopNameInput(); else if (e.target.id === 'shopEmoji') { (shopForm || (shopForm = { id: '', img: null })).emojiTouched = true; shopReadForm(); document.getElementById('shopPrev').innerHTML = shopThumb(shopForm, 64); } });
+        document.getElementById('shopBody').addEventListener('change', e => { if (e.target.id === 'shopImg') shopPickImage(e.target.files[0]); });
         document.getElementById('viewPetBtn').addEventListener('click', () => openPetModal(document.getElementById('targetStudentId').value));
         document.getElementById('backupBtn').addEventListener('click', downloadBackup);
         document.getElementById('restoreFile').addEventListener('change', restoreFromFile);
@@ -2546,7 +3172,7 @@
                 const color = h.points > 0 ? 'text-secondary' : 'text-danger';
                 const canEdit = state.isTeacher && h.reason !== '重置歸零';
                 row.className = 'flex items-center gap-1 border-b border-slate-100 py-1';
-                row.innerHTML = `<span class="flex-grow">${date} ${time}・${escapeHtml(h.reason)}${h.edited ? ' <span class="text-amber-600">(已修改)</span>' : ''}</span>
+                row.innerHTML = `<span class="flex-grow">${date} ${time}・${h.physical ? '🎁 ' : ''}${escapeHtml(h.reason)}${h.edited ? ' <span class="text-amber-600">(已修改)</span>' : ''}</span>
                     <span class="font-bold ${color}">${sign}</span>
                     ${canEdit ? `<button data-hact="edit" data-key="${key}" class="px-2 py-1 text-slate-400 hover:text-primary" title="修改"><i class="fa-solid fa-pen"></i></button>
                     <button data-hact="del" data-key="${key}" class="px-2 py-1 text-slate-400 hover:text-danger" title="刪除"><i class="fa-solid fa-trash"></i></button>` : ''}`;
@@ -2602,6 +3228,7 @@
         document.getElementById('customPointValue').value = 1;
         document.getElementById('customPointReason').value = '';
         historyEditKey = null; historyDeleteKey = null;
+        fillRedeemSelect();
         renderPointShortcuts();
         renderPointHistoryList(student);
         openModal('pointModal');
@@ -2683,9 +3310,9 @@
         // 區塊 2：目前總分
         lines.push('');
         lines.push(row(['【目前總分】']));
-        lines.push(row(['姓名', '目前總分', '比賽獎勵', '已使用分數', '寵物']));
+        lines.push(row(['姓名', '目前總分', '比賽獎勵', '已使用分數', '實物兌換', '寵物']));
         getSortedStudents(cur.students).forEach(s => {
-            lines.push(row([s.name, s.score, s.bonus || 0, s.spent || 0, (s.pets || []).map(p => `${petTitle(p)} Lv.${petLevel(p)}${p.dead ? '（已死亡）' : ''}`).join('、')]));
+            lines.push(row([s.name, s.score, s.bonus || 0, s.spent || 0, s.redeemed || 0, (s.pets || []).map(p => `${petTitle(p)} Lv.${petLevel(p)}${p.dead ? '（已死亡）' : ''}`).join('、')]));
         });
 
         // UTF-8 BOM：讓 Excel 正確顯示中文
