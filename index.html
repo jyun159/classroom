@@ -444,7 +444,7 @@
         <!-- Shop Modal -->
         <div id="shopModal" class="modal-content hidden bg-white rounded-2xl shadow-xl w-full max-w-lg transform scale-95 transition-transform duration-300 overflow-hidden max-h-[92vh] flex flex-col">
             <div class="flex justify-between items-center p-4 border-b border-slate-100 bg-slate-50">
-                <h3 class="text-lg font-bold text-slate-800">🎁 兌換商店</h3>
+                <h3 id="shopTitle" class="text-lg font-bold text-slate-800">🎁 兌換商店</h3>
                 <button class="close-modal text-slate-400 hover:text-slate-600 p-1"><i class="fa-solid fa-xmark text-xl"></i></button>
             </div>
             <div id="shopBody" class="p-4 overflow-y-auto space-y-4"></div>
@@ -606,7 +606,7 @@
     const clone = o => JSON.parse(JSON.stringify(o));
 
     function snapshotOfState() {
-        return clone({ classes: state.classes, adminPin: state.adminPin, shortcuts: state.shortcuts, duels: state.duels || {}, shop: state.shop || [] });
+        return clone({ classes: state.classes, adminPin: state.adminPin, shortcuts: state.shortcuts, duels: state.duels || {} });
     }
 
     function readQueue() {
@@ -658,12 +658,12 @@
                 // 兌換實體物品：扣總分，但寵物可用分數不變（用 redeemed 補回）
                 let cost = Number(a.cost), itemName = a.name;
                 if (a.itemId) {   // 從商店挑選：點數與庫存以商店為準
-                    const it = (data.shop || []).find(x => x.id === a.itemId);
+                    const it = (cls?.shop || []).find(x => x.id === a.itemId);
                     if (!it || (it.stock !== null && it.stock <= 0)) return false;
                     cost = it.cost; itemName = it.name;
                 }
                 if (!s || !Number.isInteger(cost) || cost <= 0 || (Number(s.score) || 0) < cost) return false;
-                if (a.itemId) { const it = data.shop.find(x => x.id === a.itemId); if (it.stock !== null) it.stock--; }
+                if (a.itemId) { const it = cls.shop.find(x => x.id === a.itemId); if (it.stock !== null) it.stock--; }
                 s.score -= cost;
                 s.redeemed = (s.redeemed || 0) + cost;
                 log(-cost, '兌換實物：' + (itemName || '獎品'), a.ts, s);
@@ -752,7 +752,7 @@
                 s.battle = newBattle(pet, a.battleId, a.stage, a.seed);
                 return true;
             }
-            case 'shopSave': case 'shopDelete': return shopOp(data, op);
+            case 'shopSave': case 'shopDelete': return shopOp(data, op, cls);
             case 'duelInvite': case 'duelRespond': case 'duelCancel': case 'duelMove': case 'duelTick':
                 return duelOp(data, op, cls, s);
             case 'battleMove': {
@@ -788,7 +788,6 @@
         state.adminPin  = data.adminPin  || state.adminPin;
         if (data.shortcuts) state.shortcuts = data.shortcuts;
         state.duels = data.duels || {};
-        state.shop = data.shop || [];
 
         const saved = localStorage.getItem(LOCAL_CLASS_KEY);
         if (!state.classes.find(c => c.id === state.currentClassId)) {
@@ -806,7 +805,7 @@
             if (!(view.appliedOps || []).includes(op.id)) applyOp(view, op);
         });
         applyRemoteData(view);
-        const json = JSON.stringify([state.classes, state.adminPin, state.shortcuts, state.duels, state.shop]);
+        const json = JSON.stringify([state.classes, state.adminPin, state.shortcuts, state.duels]);
         if (json !== lastViewJson) { lastViewJson = json; refreshUI(); }
     }
 
@@ -1177,6 +1176,10 @@
             s.adopted = (s.adopted || 0) + 1;
             delete s.pet;
         }));
+        if (data.shop) {   // 舊版全班共用的商店：每個班級各複製一份，之後各班獨立管理
+            (data.classes || []).forEach(c => { if (!c.shop) c.shop = JSON.parse(JSON.stringify(data.shop)); });
+            delete data.shop;
+        }
         (data.classes || []).forEach(c => (c.students || []).forEach(s => { if (s.battle?.friendly) delete s.battle; forgiveDebt(s); (s.pets || []).forEach(upgradeCurve); }));
         return data;
     }
@@ -2324,11 +2327,12 @@
     // 兌換商店：老師上架實物獎品（照片或 emoji、點數、數量），學生可查看
     // =====================================================
     const SHOP_MAX_ITEMS = 24;
-    function shopItems() { return state.shop || []; }
-    function shopOp(data, op) {
+    function shopItems() { return state.classes.find(c => c.id === state.currentClassId)?.shop || []; }
+    function shopOp(data, op, cls) {
         const a = op.args;
-        data.shop = data.shop || [];
-        if (op.type === 'shopDelete') { data.shop = data.shop.filter(x => x.id !== a.itemId); return true; }
+        if (!cls) return false;
+        cls.shop = cls.shop || [];
+        if (op.type === 'shopDelete') { cls.shop = cls.shop.filter(x => x.id !== a.itemId); return true; }
         const it = a.item || {};
         const cost = Number(it.cost), stock = it.stock === null ? null : Number(it.stock);
         if (!it.id || !String(it.name || '').trim() || String(it.name).length > 20) return false;
@@ -2336,9 +2340,9 @@
         if (stock !== null && (!Number.isInteger(stock) || stock < 0 || stock > 999)) return false;
         if (it.img && !(typeof it.img === 'string' && it.img.startsWith('data:image/') && it.img.length < 80000)) return false;
         const clean = { id: it.id, name: String(it.name).trim(), emoji: String(it.emoji || '').slice(0, 4), img: it.img || null, cost, stock };
-        const i = data.shop.findIndex(x => x.id === clean.id);
-        if (i >= 0) data.shop[i] = clean;
-        else if (data.shop.length < SHOP_MAX_ITEMS) data.shop.push(clean);
+        const i = cls.shop.findIndex(x => x.id === clean.id);
+        if (i >= 0) cls.shop[i] = clean;
+        else if (cls.shop.length < SHOP_MAX_ITEMS) cls.shop.push(clean);
         else return false;
         return true;
     }
@@ -2370,6 +2374,8 @@
         const body = document.getElementById('shopBody');
         if (!body) return;
         const list = shopItems();
+        const clsName = state.classes.find(c => c.id === state.currentClassId)?.name || '';
+        const ttl = document.getElementById('shopTitle'); if (ttl) ttl.textContent = clsName ? `🎁 兌換商店・${clsName}` : '🎁 兌換商店';
         const me = !state.isTeacher && state.loggedInStudentId ? findStudent(state, state.currentClassId, state.loggedInStudentId) : null;
         const cards = list.map(it => {
             const out = it.stock !== null && it.stock <= 0;
@@ -2424,13 +2430,13 @@
         const k = b.dataset.shop;
         if (k === 'edit') { shopForm = { ...shopItems().find(x => x.id === b.dataset.id), emojiTouched: true }; shopRender(true); document.getElementById('shopBody').scrollTop = 99999; }
         else if (k === 'cancel') { shopForm = null; shopRender(true); }
-        else if (k === 'del') { if (b.dataset.sure === '1') { commit('shopDelete', { itemId: b.dataset.id }); shopForm = null; } else { b.dataset.sure = '1'; b.textContent = '確定刪除？'; setTimeout(() => { b.dataset.sure = ''; b.textContent = '刪除'; }, 3000); } }
+        else if (k === 'del') { if (b.dataset.sure === '1') { commit('shopDelete', { classId: state.currentClassId, itemId: b.dataset.id }); shopForm = null; } else { b.dataset.sure = '1'; b.textContent = '確定刪除？'; setTimeout(() => { b.dataset.sure = ''; b.textContent = '刪除'; }, 3000); } }
         else if (k === 'noimg') { shopReadForm().img = null; shopForm.emojiTouched = false; shopNameInput(); shopPrevRefresh(); }
         else if (k === 'save') {
             const f = shopReadForm();
             if (!f.name) { showToast('請輸入商品名稱', 'error'); return; }
             if (f.cost < 1) { showToast('點數要大於 0', 'error'); return; }
-            if (commit('shopSave', { item: { id: f.id || generateId(), name: f.name, emoji: f.emoji, img: f.img || null, cost: f.cost, stock: f.stock } })) {
+            if (commit('shopSave', { classId: state.currentClassId, item: { id: f.id || generateId(), name: f.name, emoji: f.emoji, img: f.img || null, cost: f.cost, stock: f.stock } })) {
                 showToast('商品已儲存', 'success'); shopForm = null; shopRender(true);
             }
         }
