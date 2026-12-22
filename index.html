@@ -752,7 +752,7 @@
                 s.battle = newBattle(pet, a.battleId, a.stage, a.seed);
                 return true;
             }
-            case 'shopSave': case 'shopDelete': return shopOp(data, op, cls);
+            case 'shopSave': case 'shopDelete': case 'shopReorder': return shopOp(data, op, cls);
             case 'duelInvite': case 'duelRespond': case 'duelCancel': case 'duelMove': case 'duelTick':
                 return duelOp(data, op, cls, s);
             case 'battleMove': {
@@ -2332,6 +2332,11 @@
         const a = op.args;
         if (!cls) return false;
         cls.shop = cls.shop || [];
+        if (op.type === 'shopReorder') {
+            const rank = id => { const i = (a.order || []).indexOf(id); return i < 0 ? 9999 : i; };
+            cls.shop = cls.shop.map((x, i) => [x, i]).sort((p, q) => rank(p[0].id) - rank(q[0].id) || p[1] - q[1]).map(p => p[0]);
+            return true;
+        }
         if (op.type === 'shopDelete') { cls.shop = cls.shop.filter(x => x.id !== a.itemId); return true; }
         const it = a.item || {};
         const cost = Number(it.cost), stock = it.stock === null ? null : Number(it.stock);
@@ -2386,7 +2391,7 @@
                 <div class="text-amber-600 font-black">${it.cost} 分</div>
                 <div class="text-[11px] ${out ? 'text-danger font-bold' : 'text-slate-500'}">${out ? '已兌完' : it.stock === null ? '數量不限' : `剩 ${it.stock} 個`}</div>
                 ${me && !out ? `<div class="text-[11px] font-bold ${gap <= 0 ? 'text-secondary' : 'text-slate-400'}">${gap <= 0 ? '✅ 分數夠了' : `還差 ${gap} 分`}</div>` : ''}
-                ${state.isTeacher ? `<div class="flex gap-1 mt-1"><button data-shop="edit" data-id="${it.id}" class="text-xs px-2 py-1 rounded bg-slate-100">編輯</button><button data-shop="del" data-id="${it.id}" class="text-xs px-2 py-1 rounded bg-red-50 text-danger">刪除</button></div>` : ''}
+                ${state.isTeacher ? `<div data-drag="${it.id}" title="按住拖曳換位置" style="touch-action:none;cursor:grab" class="w-full text-center text-slate-400 text-sm select-none py-1 border border-dashed rounded mb-1">⠿ 拖曳排序</div><div class="flex gap-1 mt-1"><button data-shop="edit" data-id="${it.id}" class="text-xs px-2 py-1 rounded bg-slate-100">編輯</button><button data-shop="del" data-id="${it.id}" class="text-xs px-2 py-1 rounded bg-red-50 text-danger">刪除</button></div>` : ''}
             </div>`;
         }).join('');
         const head = me ? `<p class="text-center text-sm text-slate-600">你的總分：<b class="text-primary">${me.score}</b>　（想兌換請告訴老師）</p>` : '';
@@ -2461,6 +2466,42 @@
         const em = guessEmoji(document.getElementById('shopName').value);
         document.getElementById('shopEmoji').value = em; f.emoji = em;
         document.getElementById('shopPrev').innerHTML = shopThumb(shopReadForm(), 64);
+    }
+    // 拖曳排序（滑鼠與觸控都可用）：按住「拖曳排序」把手，移到想放的位置再放開
+    let shopDrag = null;
+    function shopDragStart(e) {
+        const h = e.target.closest('[data-drag]');
+        if (!h || !state.isTeacher) return;
+        e.preventDefault();
+        const card = h.closest('[data-id], div.border');
+        shopDrag = { id: h.dataset.drag, card: h.parentElement, over: null, before: true };
+        shopDrag.card.style.opacity = '.5';
+        try { h.setPointerCapture(e.pointerId); } catch (x) {}
+    }
+    function shopDragMove(e) {
+        if (!shopDrag) return;
+        const list = document.getElementById('shopList');
+        [...list.children].forEach(c => { c.style.outline = ''; });
+        const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('#shopList > div');
+        if (el && el !== shopDrag.card) {
+            const r = el.getBoundingClientRect();
+            shopDrag.over = el; shopDrag.before = e.clientX < r.left + r.width / 2;
+            el.style.outline = '3px solid #4f46e5';
+        } else shopDrag.over = null;
+    }
+    function shopDragEnd() {
+        if (!shopDrag) return;
+        const list = document.getElementById('shopList'), d = shopDrag;
+        shopDrag = null;
+        [...list.children].forEach(c => { c.style.outline = ''; c.style.opacity = ''; });
+        if (!d.over) return;
+        const ids = [...list.children].map(c => c.querySelector('[data-drag]')?.dataset.drag);
+        const from = ids.indexOf(d.id); ids.splice(from, 1);
+        let to = ids.indexOf(d.over.querySelector('[data-drag]').dataset.drag);
+        if (!d.before) to++;
+        ids.splice(to, 0, d.id);
+        commit('shopReorder', { classId: state.currentClassId, order: ids });
+        shopRender(false);
     }
     function shopPickImage(file) {
         if (!file) return;
@@ -2842,6 +2883,10 @@
         document.getElementById('shopBtnStudent').addEventListener('click', openShopModal);
         document.getElementById('shopBtnTeacher').addEventListener('click', openShopModal);
         document.getElementById('shopBody').addEventListener('click', shopClick);
+        document.getElementById('shopBody').addEventListener('pointerdown', shopDragStart);
+        document.getElementById('shopBody').addEventListener('pointermove', shopDragMove);
+        document.getElementById('shopBody').addEventListener('pointerup', shopDragEnd);
+        document.getElementById('shopBody').addEventListener('pointercancel', shopDragEnd);
         document.getElementById('shopBody').addEventListener('paste', shopPasteFile);
         document.addEventListener('paste', e => { if (!document.getElementById('shopModal').classList.contains('hidden') && state.isTeacher) shopPasteFile(e); });
         document.getElementById('shopBody').addEventListener('input', e => { if (e.target.id === 'shopName') shopNameInput(); else if (e.target.id === 'shopEmoji') { (shopForm || (shopForm = { id: '', img: null })).emojiTouched = true; shopReadForm(); document.getElementById('shopPrev').innerHTML = shopThumb(shopForm, 64); } });
@@ -2898,7 +2943,6 @@
             errEl.classList.add('hidden');
             updateUIBasedOnRole();
             showToast(`歡迎回來，${escapeHtml(student.name)}!`, 'success');
-            openPetModal(student.id);
         } else {
             errEl.innerHTML = '<i class="fa-solid fa-circle-exclamation"></i> 找不到該學生，請確認姓名';
             errEl.classList.remove('hidden');
